@@ -2,6 +2,11 @@ import { useState, useRef, useEffect } from "react";
 import { createEvent, uploadEventPhoto } from "../lib/supabase";
 import { geocodeAddress } from "../lib/geocode";
 import { buildEventLocationQuery } from "../lib/eventLocation";
+import { compressImageForUploadUnder } from "../lib/compressImageForUpload";
+
+// Vercel returns 413 when the JSON body exceeds 4.5MB. Base64 inflates ~4/3,
+// so the JPEG we send for flyer reading stays well under that.
+const FLYER_EXTRACT_MAX_BYTES = 2_200_000;
 
 const ALLOWED_EVENT_TYPES = ["meet", "car show", "track day", "cruise"];
 
@@ -53,9 +58,14 @@ async function extractFlyerInfo(imageBase64, mediaType = "image/jpeg") {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const tooLarge =
+      response.status === 413
+        ? "Flyer image is too large. Try a smaller or cropped photo."
+        : "";
     const err =
+      tooLarge ||
       data?.error?.message ||
-      data?.error ||
+      (typeof data?.error === "string" ? data.error : "") ||
       data?.message ||
       response.statusText ||
       `Request failed (${response.status})`;
@@ -130,28 +140,34 @@ export default function PostEventModal({ user, onClose, onPosted }) {
 
   const handleFlyerUpload = async (e) => {
     const file = e.target.files[0];
+    e.target.value = "";
     if (!file) return;
     setScanning(true);
     setError("");
     setFlyerSuccess(false);
     try {
-      if (file.size > 8 * 1024 * 1024) {
+      const ready = await compressImageForUploadUnder(
+        file,
+        FLYER_EXTRACT_MAX_BYTES,
+        { maxWidth: 1400, quality: 0.72 },
+      );
+      if (!ready?.size || ready.size > FLYER_EXTRACT_MAX_BYTES) {
         throw new Error(
-          "That flyer file is too large for AI extraction. Try a smaller/cropped image (under ~8MB).",
+          "That flyer is too large to read. Export it as a smaller JPEG and try again.",
         );
       }
 
-      const mediaType = file.type || "image/jpeg";
+      const mediaType = ready.type || "image/jpeg";
       const base64 = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result.split(",")[1]);
         reader.onerror = reject;
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(ready);
       });
       const info = await extractFlyerInfo(base64, mediaType);
       // Treat flyer image as the event photo by default.
-      setPhoto(file);
-      setPhotoPreview(URL.createObjectURL(file));
+      setPhoto(ready);
+      setPhotoPreview(URL.createObjectURL(ready));
       const geocodeQuery = buildEventLocationQuery({
         address: info.address || "",
         location: info.location || "",
