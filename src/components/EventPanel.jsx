@@ -1,47 +1,70 @@
 import { useTheme } from '../lib/ThemeContext'
-import { getEventQuality } from '../lib/eventQuality'
-import { formatEventTime } from '../lib/formatEventTime'
 import { formatEventAddressLine, getDirectionsUrl } from '../lib/eventLocation'
+import { useDirectionsAppPreference } from '../lib/useDirectionsAppPreference'
+import { formatEventWhen } from '../lib/formatEventWhen'
+import { CANCELED_RED, TYPE_COLORS, themePalette } from '../lib/themePalette'
 
-const TYPE_COLORS = { meet: '#FF6B35', 'car show': '#FFD700', 'track day': '#00D4FF', cruise: '#7CFF6B' }
 const STATUS_META = {
   moved: { label: 'Moved', fg: '#00D4FF', bg: '#00D4FF22' },
   delayed: { label: 'Delayed', fg: '#FFD700', bg: '#FFD70022' },
-  canceled: { label: 'Canceled', fg: '#FF6060', bg: '#FF353522' },
+  canceled: { label: 'Canceled', fg: CANCELED_RED, bg: '#EF444422' },
 }
 
-export default function EventPanel({ events, loading, selectedEvent, onEventClick, onHover, savedEventIds = [], onToggleSaved }) {
+function milesBetween(origin, event) {
+  const lat = Number(event?.lat)
+  const lng = Number(event?.lng)
+  if (!origin || !Number.isFinite(lat) || !Number.isFinite(lng)) return null
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const dLat = toRad(lat - origin.lat)
+  const dLon = toRad(lng - origin.lng)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(origin.lat)) * Math.cos(toRad(lat)) * Math.sin(dLon / 2) ** 2
+  const miles = 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  if (!Number.isFinite(miles)) return null
+  return miles < 10 ? `${miles.toFixed(1)} mi` : `${Math.round(miles)} mi`
+}
+
+export default function EventPanel({ events, loading, selectedEvent, onEventClick, onHover, savedEventIds = [], onToggleSaved, distanceOrigin = null }) {
   const { isLight } = useTheme()
+  const t = themePalette(isLight)
   const today = new Date().toISOString().split('T')[0]
   const upcoming = events.filter(e => e.date >= today)
+  const promoted = upcoming.filter(e => e.featured)
+  const upcomingRest = upcoming.filter(e => !e.featured)
   const past = events.filter(e => e.date < today)
-
-  const formatDate = (d) => {
-    const date = new Date(d + 'T00:00:00')
-    return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-  }
+  const directionsApp = useDirectionsAppPreference()
 
   const EventCard = ({ event }) => {
-    const color = TYPE_COLORS[event.type] || '#FF6B35'
+    const color = TYPE_COLORS[event.type] || TYPE_COLORS.meet
+    const when = formatEventWhen(event)
+    const goingCount = Number(event.going_count)
     const isSelected = selectedEvent?.id === event.id
     const isPast = event.date < today
     const posterUsername = event?.profiles?.username
     const posterAvatarUrl = event?.profiles?.avatar_url
+    const showPoster = posterUsername && !/^flyer_agent/i.test(String(posterUsername).trim())
+    const milesLabel = milesBetween(distanceOrigin, event)
     const isSaved = savedEventIds.includes(event.id)
-    const directionsUrl = getDirectionsUrl(event)
+    const directionsUrl = getDirectionsUrl(event, { app: directionsApp })
     const statusKey = String(event.status || 'active').toLowerCase()
     const statusMeta = STATUS_META[statusKey]
-    const quality = getEventQuality(event)
 
     return (
       <div
         onClick={() => onEventClick(event)}
-        onMouseEnter={() => onHover(event)}
-        onMouseLeave={() => onHover(null)}
+        onMouseEnter={(e) => {
+          onHover(event)
+          if (!isLight && !isSelected) e.currentTarget.style.background = t.hover
+        }}
+        onMouseLeave={(e) => {
+          onHover(null)
+          e.currentTarget.style.background = isSelected ? t.sunken : 'transparent'
+        }}
         style={{
-          padding: '14px 16px', cursor: 'pointer', borderBottom: `1px solid ${isLight ? '#E5E5E5' : '#141414'}`,
-          background: isSelected ? (isLight ? '#F2F2F2' : '#141414') : 'transparent',
-          borderLeft: isSelected ? `3px solid ${color}` : '3px solid transparent',
+          padding: '14px 16px', cursor: 'pointer', borderBottom: `1px solid ${t.border}`,
+          background: isSelected ? t.sunken : 'transparent',
+          borderLeft: event.featured ? `3px solid ${t.accent}` : isSelected ? `3px solid ${color}` : '3px solid transparent',
           transition: 'all 0.15s', opacity: isPast ? 0.5 : 1,
         }}
       >
@@ -60,7 +83,7 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   alt=""
                 />
-              : <span style={{ fontSize: 28 }}>{event.type === 'meet' ? '🚗' : event.type === 'car show' ? '🏆' : event.type === 'track day' ? '🏁' : '🛣️'}</span>
+              : <span style={{ width: 10, height: 10, borderRadius: '50%', background: color }} />
             }
           </div>
 
@@ -76,22 +99,9 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
                   {statusMeta.label}
                 </span>
               )}
-              {quality && (
-                <span
-                  style={{
-                    fontFamily: "'DM Sans', sans-serif",
-                    fontSize: 10,
-                    fontWeight: 700,
-                    color: quality.fg,
-                    background: quality.bg,
-                    borderRadius: 999,
-                    padding: '2px 7px',
-                    textTransform: 'uppercase',
-                    letterSpacing: 0.4,
-                  }}
-                  title={`${quality.label} (${quality.score}/100)`}
-                >
-                  {quality.short}
+              {event.featured && (
+                <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: t.accentText, background: t.accentWash, borderRadius: 999, padding: '2px 7px', letterSpacing: 0.4 }}>
+                  Promoted
                 </span>
               )}
               <button
@@ -100,9 +110,9 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
                   onToggleSaved?.(event.id)
                 }}
                 style={{
-                  border: `1px solid ${isSaved ? '#FF6B35' : (isLight ? '#D9D9D9' : '#2A2A2A')}`,
-                  background: isSaved ? '#27140F' : 'transparent',
-                  color: isSaved ? '#FF8A5C' : (isLight ? '#666' : '#888'),
+                  border: `1px solid ${isSaved ? t.accent : t.chipBorder}`,
+                  background: isSaved ? t.accentWash : 'transparent',
+                  color: isSaved ? t.accentText : t.muted,
                   borderRadius: 999,
                   fontFamily: "'DM Sans', sans-serif",
                   fontSize: 10,
@@ -118,12 +128,12 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
             {/* Title */}
             <div style={{
               fontFamily: "'Bebas Neue', sans-serif", fontSize: 17, letterSpacing: 1,
-              lineHeight: 1.1, marginTop: 2, marginBottom: posterUsername ? 2 : 4,
+              lineHeight: 1.1, marginTop: 2, marginBottom: showPoster ? 2 : 4,
               color: isLight ? '#1A1A1A' : '#F0F0F0',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
             }}>{event.title}</div>
 
-            {posterUsername && (
+            {showPoster && (
               <div
                 style={{
                   display: 'flex',
@@ -177,7 +187,7 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
 
             {/* Location */}
             <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: isLight ? '#2C2C2C' : '#B8B8B8', marginBottom: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              📍 {formatEventAddressLine(event)}
+              {formatEventAddressLine(event)}
             </div>
             {event.latest_update_message && (
               <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: isLight ? '#D1491A' : '#FF8A5C', marginBottom: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -187,10 +197,16 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
 
             {/* Date + attendees */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: isLight ? '#D1491A' : color, fontWeight: 700 }}>
-                {formatDate(event.date)}{event.time ? ` · ${formatEventTime(event.time)}` : ''}
+                <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: when.isToday ? t.accent : t.text, fontWeight: 700 }}>
+                {when.text}
+                {milesLabel ? <span style={{ color: t.secondary, fontWeight: 600 }}> · {milesLabel}</span> : null}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {goingCount > 0 && (
+                  <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: t.secondary }}>
+                    {goingCount} Going
+                  </span>
+                )}
                 <a
                   href={directionsUrl}
                   target="_blank"
@@ -199,8 +215,8 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
                   style={{
                     fontFamily: "'DM Sans', sans-serif",
                     fontSize: 10,
-                    color: isLight ? '#D1491A' : '#FF8A5C',
-                    border: `1px solid ${isLight ? '#F0C3B3' : '#3A241C'}`,
+                    color: t.accentText,
+                    border: `1px solid ${t.radiusBorder}`,
                     borderRadius: 999,
                     padding: '2px 7px',
                     textDecoration: 'none',
@@ -227,18 +243,25 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
     <div style={{ flex: 1, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: isLight ? '#E5E5E5 #FFFFFF' : '#1A1A1A #0D0D0D' }}>
       {events.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center' }}>
-          <div style={{ fontSize: 40, marginBottom: 12 }}>🚗</div>
           <div style={{ fontFamily: "'Bebas Neue'", fontSize: 22, color: '#333', letterSpacing: 2 }}>NO EVENTS FOUND</div>
           <div style={{ fontFamily: "'DM Sans'", fontSize: 13, color: '#333', marginTop: 8 }}>Be the first to post a meet!</div>
         </div>
       ) : (
         <>
-          {upcoming.length > 0 && (
+          {promoted.length > 0 && (
+            <>
+              <div style={{ padding: '12px 16px 8px', fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: t.accentText, letterSpacing: 2, textTransform: 'uppercase', borderBottom: `1px solid ${t.border}` }}>
+                Promoted
+              </div>
+              {promoted.map(e => <EventCard key={e.id} event={e} />)}
+            </>
+          )}
+          {upcomingRest.length > 0 && (
             <>
               <div style={{ padding: '12px 16px 8px', fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: isLight ? '#1F1F1F' : '#AFAFAF', letterSpacing: 2, textTransform: 'uppercase', borderBottom: `1px solid ${isLight ? '#E5E5E5' : '#141414'}` }}>
-                Upcoming · {upcoming.length}
+                Upcoming · {upcomingRest.length}
               </div>
-              {upcoming.map(e => <EventCard key={e.id} event={e} />)}
+              {upcomingRest.map(e => <EventCard key={e.id} event={e} />)}
             </>
           )}
           {past.length > 0 && (

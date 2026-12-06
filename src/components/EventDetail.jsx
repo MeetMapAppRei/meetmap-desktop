@@ -3,7 +3,10 @@ import { supabase, fetchComments, postComment, updateEvent, uploadEventPhoto, cr
 import { useTheme } from '../lib/ThemeContext'
 import { getEventQuality } from '../lib/eventQuality'
 import ReportEventModal from './ReportEventModal'
-import { formatEventTime } from '../lib/formatEventTime'
+import { formatEventWhen } from '../lib/formatEventWhen'
+import { downloadCalendarEvent, getGoogleCalendarLink } from '../lib/calendarEvent'
+import { ACCENT, CANCELED_RED, ON_ACCENT, TYPE_COLORS, themePalette } from '../lib/themePalette'
+import { useDirectionsAppPreference } from '../lib/useDirectionsAppPreference'
 import {
   buildEventLocationQuery,
   formatEventAddressLine,
@@ -11,22 +14,21 @@ import {
 } from '../lib/eventLocation'
 import { areEventCoordsPlausible, geocodeAddress } from '../lib/geocode'
 
-const TYPE_COLORS = { meet: '#FF6B35', 'car show': '#FFD700', 'track day': '#00D4FF', cruise: '#7CFF6B' }
 const STATUS_META = {
   active: { label: 'Active', fg: '#7CFF6B', bg: '#7CFF6B22' },
   moved: { label: 'Moved', fg: '#00D4FF', bg: '#00D4FF22' },
   delayed: { label: 'Delayed', fg: '#FFD700', bg: '#FFD70022' },
-  canceled: { label: 'Canceled', fg: '#FF6060', bg: '#FF353522' },
+  canceled: { label: 'Canceled', fg: CANCELED_RED, bg: '#EF444422' },
 }
 
 const inp = {
-  width: '100%', background: '#141414', border: '1px solid #1E1E1E',
-  borderRadius: 8, padding: '10px 13px', color: '#F0F0F0',
+  width: '100%', background: '#22262E', border: '1px solid #262A32',
+  borderRadius: 8, padding: '10px 13px', color: '#F4F5F7',
   fontFamily: "'DM Sans', sans-serif", fontSize: 13, outline: 'none',
   marginBottom: 12, colorScheme: 'dark',
 }
 const lbl = {
-  fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: '#555',
+  fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: '#9CA3AF',
   letterSpacing: 1, display: 'block', marginBottom: 4, textTransform: 'uppercase',
 }
 
@@ -116,10 +118,10 @@ function EditModal({ event, user, onSaved, onCancel }) {
 
   return (
     <div onClick={e => e.target === e.currentTarget && onCancel()} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.9)', zIndex: 100010, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-      <div style={{ width: '100%', maxWidth: 560, background: '#0F0F0F', borderRadius: 16, border: '1px solid #1A1A1A', overflow: 'hidden', maxHeight: '90vh', overflowY: 'auto' }}>
+      <div style={{ width: '100%', maxWidth: 560, background: '#181B20', borderRadius: 16, border: '1px solid #262A32', overflow: 'hidden', maxHeight: '90vh', overflowY: 'auto' }}>
         <div style={{ padding: '24px 28px 32px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
-            <div style={{ fontFamily: "'Bebas Neue'", fontSize: 26, letterSpacing: 2, color: '#FF6B35' }}>EDIT EVENT</div>
+            <div style={{ fontFamily: "'Bebas Neue'", fontSize: 26, letterSpacing: 2, color: ACCENT }}>EDIT EVENT</div>
             <button onClick={onCancel} style={{ background: 'none', border: 'none', color: '#555', fontSize: 24, cursor: 'pointer' }}>×</button>
           </div>
 
@@ -165,7 +167,7 @@ function EditModal({ event, user, onSaved, onCancel }) {
             <div>
               <label style={lbl}>Street Address</label>
               <input
-                style={{ ...inp, marginBottom: 4, borderColor: addressStatus === 'found' ? '#FF6B3555' : '#1E1E1E' }}
+                style={{ ...inp, marginBottom: 4, borderColor: addressStatus === 'found' ? `${ACCENT}55` : '#262A32' }}
                 value={form.address}
                 onChange={e => { set('address', e.target.value); setAddressStatus(''); setCoords(null) }}
                 onBlur={handleAddressBlur}
@@ -173,7 +175,7 @@ function EditModal({ event, user, onSaved, onCancel }) {
               />
               <div style={{ fontFamily: "'DM Sans'", fontSize: 11, height: 18, marginBottom: 10 }}>
                 {geocoding && <span style={{ color: '#444' }}>🔍 Looking up...</span>}
-                {!geocoding && addressStatus === 'found' && <span style={{ color: '#FF6B35' }}>✓ Address found</span>}
+                {!geocoding && addressStatus === 'found' && <span style={{ color: ACCENT }}>✓ Address found</span>}
                 {!geocoding && addressStatus === 'notfound' && <span style={{ color: '#FF9944' }}>⚠️ Not found</span>}
               </div>
 
@@ -200,7 +202,7 @@ function EditModal({ event, user, onSaved, onCancel }) {
             <button onClick={onCancel} style={{ flex: 1, background: 'transparent', color: '#666', border: '1px solid #222', borderRadius: 10, padding: 12, fontFamily: "'Bebas Neue'", fontSize: 17, cursor: 'pointer' }}>
               CANCEL
             </button>
-            <button onClick={handleSave} disabled={saving} style={{ flex: 2, background: saving ? '#222' : '#FF6B35', color: saving ? '#555' : '#0A0A0A', border: 'none', borderRadius: 10, padding: 12, fontFamily: "'Bebas Neue'", fontSize: 18, letterSpacing: 1.5, cursor: saving ? 'default' : 'pointer' }}>
+            <button onClick={handleSave} disabled={saving} style={{ flex: 2, background: saving ? '#22262E' : ACCENT, color: saving ? '#9CA3AF' : ON_ACCENT, border: 'none', borderRadius: 10, padding: 12, fontFamily: "'Bebas Neue'", fontSize: 18, letterSpacing: 1.5, cursor: saving ? 'default' : 'pointer' }}>
               {saving ? 'SAVING...' : 'SAVE CHANGES'}
             </button>
           </div>
@@ -236,17 +238,22 @@ export default function EventDetail({
   const [updateError, setUpdateError] = useState('')
   const [showReport, setShowReport] = useState(false)
   const [expandedPhoto, setExpandedPhoto] = useState(false)
+  const [calendarMenuOpen, setCalendarMenuOpen] = useState(false)
   const coordRepairRef = useRef(null)
 
   const { isLight } = useTheme()
+  const colors = themePalette(isLight)
+  const directionsApp = useDirectionsAppPreference()
 
-  const color = TYPE_COLORS[event.type] || '#FF6B35'
+  const color = TYPE_COLORS[event.type] || TYPE_COLORS.meet
   const statusKey = ['active', 'moved', 'delayed', 'canceled'].includes(String(event.status || '').toLowerCase())
     ? String(event.status).toLowerCase()
     : 'active'
   const statusMeta = STATUS_META[statusKey]
   const quality = getEventQuality(event)
-  const directionsUrl = getDirectionsUrl(event)
+  const directionsUrl = getDirectionsUrl(event, { app: directionsApp })
+  const when = formatEventWhen(event)
+  const googleCalUrl = getGoogleCalendarLink(event)
   const isOwner = user && event.user_id === user.id
   useEffect(() => {
     setEvent(initialEvent)
@@ -255,6 +262,7 @@ export default function EventDetail({
     setConfirmDelete(false)
     setUpdateMessage('')
     setUpdateError('')
+    setCalendarMenuOpen(false)
   }, [initialEvent])
 
   useEffect(() => {
@@ -286,22 +294,22 @@ export default function EventDetail({
     }
   }, [editing, event, isOwner, onUpdated])
 
-  const overlayBg = isLight ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.85)'
-  const panelBg = isLight ? '#FFFFFF' : '#0F0F0F'
-  const panelBorder = isLight ? '#E5E5E5' : '#1A1A1A'
-  const titleText = isLight ? '#1E1E1E' : '#F2F2F2'
-  const bodyText = isLight ? '#2F2F2F' : '#D8D8D8'
-  const muted = isLight ? '#666' : '#888'
-  const muted2 = isLight ? '#4F4F4F' : '#B8B8B8'
-  const divider = isLight ? '#E5E5E5' : '#141414'
-  const closeBg = isLight ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.7)'
-  const closeColor = isLight ? '#333' : '#fff'
-  const inputBg = isLight ? '#FFFFFF' : '#141414'
-  const inputBorder = isLight ? '#E5E5E5' : '#1E1E1E'
-  const inputText = isLight ? '#222' : '#F0F0F0'
-  const shareBg = isLight ? '#F2F2F2' : '#141414'
-  const shareBorder = isLight ? '#E5E5E5' : '#222'
-  const shareText = isLight ? '#474747' : '#888'
+  const overlayBg = isLight ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.72)'
+  const panelBg = colors.panel
+  const panelBorder = colors.panelBorder
+  const titleText = colors.text
+  const bodyText = colors.secondary
+  const muted = colors.muted
+  const muted2 = colors.muted2
+  const divider = colors.border
+  const closeBg = isLight ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.6)'
+  const closeColor = isLight ? '#333' : colors.text
+  const inputBg = colors.input
+  const inputBorder = colors.inputBorder
+  const inputText = colors.text
+  const shareBg = isLight ? colors.chipBg : colors.inset
+  const shareBorder = colors.border
+  const shareText = colors.muted
 
   useEffect(() => {
     fetchComments(event.id).then(setComments).catch(console.error)
@@ -371,8 +379,6 @@ export default function EventDetail({
       setPostingUpdate(false)
     }
   }
-
-  const formatDate = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 
   return (
     <>
@@ -507,7 +513,11 @@ export default function EventDetail({
               )}
 
               <div style={{ fontFamily: "'DM Sans'", fontSize: 14, color: muted2, marginBottom: 6 }}>📍 {formatEventAddressLine(event)}</div>
-              <div style={{ fontFamily: "'DM Sans'", fontSize: 14, color, fontWeight: 600, marginBottom: 6 }}>📅 {formatDate(event.date)}{event.time ? ` · ⏰ ${formatEventTime(event.time)}` : ''}</div>
+              {when.text && (
+                <div style={{ fontFamily: "'DM Sans'", fontSize: 14, color: when.isToday ? colors.accent : colors.text, fontWeight: 700, marginBottom: 6 }}>
+                  {when.text}
+                </div>
+              )}
               {event.host && <div style={{ fontFamily: "'DM Sans'", fontSize: 13, color: muted2, marginBottom: 14 }}>🎤 Hosted by <span style={{ color: isLight ? '#353535' : '#E0E0E0' }}>{event.host}</span></div>}
 
               {event.tags?.length > 0 && (
@@ -556,9 +566,9 @@ export default function EventDetail({
                   onClick={onToggleSaved}
                   style={{
                     flex: 1,
-                    background: saved ? '#27140F' : shareBg,
-                    color: saved ? '#FF8A5C' : shareText,
-                    border: `1px solid ${saved ? '#FF6B35' : shareBorder}`,
+                    background: saved ? colors.accentWashStrong : shareBg,
+                    color: saved ? colors.accentSoft : shareText,
+                    border: `1px solid ${saved ? colors.accent : shareBorder}`,
                     borderRadius: 8,
                     padding: 12,
                     fontFamily: "'Bebas Neue'",
@@ -578,7 +588,7 @@ export default function EventDetail({
                   style={{
                     flex: 1,
                     background: shareBg,
-                    color: isLight ? '#D1491A' : '#FF8A5C',
+                    color: colors.accentText,
                     border: `1px solid ${shareBorder}`,
                     borderRadius: 8,
                     padding: 12,
@@ -590,6 +600,51 @@ export default function EventDetail({
                 >
                   📍 DIRECTIONS
                 </a>
+              </div>
+
+              <div style={{ position: 'relative', marginBottom: 12 }}>
+                <button
+                  type="button"
+                  onClick={() => setCalendarMenuOpen((open) => !open)}
+                  disabled={!googleCalUrl}
+                  style={{
+                    width: '100%',
+                    background: shareBg,
+                    color: googleCalUrl ? shareText : muted,
+                    border: `1px solid ${shareBorder}`,
+                    borderRadius: 8,
+                    padding: 12,
+                    fontFamily: "'Bebas Neue'",
+                    fontSize: 15,
+                    letterSpacing: 1,
+                    cursor: googleCalUrl ? 'pointer' : 'not-allowed',
+                  }}
+                >
+                  ADD TO CALENDAR
+                </button>
+                {calendarMenuOpen && googleCalUrl && (
+                  <div style={{ marginTop: 8, background: colors.panel, border: `1px solid ${colors.border}`, borderRadius: 8, overflow: 'hidden' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadCalendarEvent(event)
+                        setCalendarMenuOpen(false)
+                      }}
+                      style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', borderBottom: `1px solid ${colors.border}`, padding: '12px 14px', color: colors.text, fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Download .ics
+                    </button>
+                    <a
+                      href={googleCalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setCalendarMenuOpen(false)}
+                      style={{ display: 'block', padding: '12px 14px', color: colors.text, fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 600, textDecoration: 'none' }}
+                    >
+                      Google Calendar
+                    </a>
+                  </div>
+                )}
               </div>
 
               {/* Owner controls */}
@@ -606,7 +661,7 @@ export default function EventDetail({
                     <button
                       onClick={handlePostUpdate}
                       disabled={postingUpdate || !updateMessage.trim()}
-                      style={{ background: postingUpdate || !updateMessage.trim() ? '#222' : '#FF6B35', color: postingUpdate || !updateMessage.trim() ? '#555' : '#0A0A0A', border: 'none', borderRadius: 8, padding: '0 12px', fontFamily: "'Bebas Neue'", fontSize: 14, letterSpacing: 0.8, cursor: postingUpdate || !updateMessage.trim() ? 'default' : 'pointer' }}
+                      style={{ background: postingUpdate || !updateMessage.trim() ? '#22262E' : ACCENT, color: postingUpdate || !updateMessage.trim() ? '#9CA3AF' : ON_ACCENT, border: 'none', borderRadius: 8, padding: '0 12px', fontFamily: "'Bebas Neue'", fontSize: 14, letterSpacing: 0.8, cursor: postingUpdate || !updateMessage.trim() ? 'default' : 'pointer' }}
                     >
                       {postingUpdate ? 'POSTING...' : 'POST UPDATE'}
                     </button>
@@ -668,7 +723,7 @@ export default function EventDetail({
                   disabled={!user}
                   style={{ flex: 1, background: inputBg, border: `1px solid ${inputBorder}`, borderRadius: 6, padding: '8px 10px', color: inputText, fontSize: 12, outline: 'none' }}
                 />
-                <button onClick={user ? handleComment : onAuthNeeded} disabled={posting} style={{ background: color, color: '#0A0A0A', border: 'none', borderRadius: 6, padding: '0 12px', fontFamily: "'Bebas Neue'", fontSize: 14, cursor: 'pointer' }}>
+                <button onClick={user ? handleComment : onAuthNeeded} disabled={posting} style={{ background: color, color: ON_ACCENT, border: 'none', borderRadius: 6, padding: '0 12px', fontFamily: "'Bebas Neue'", fontSize: 14, cursor: 'pointer' }}>
                   {posting ? '...' : 'POST'}
                 </button>
               </div>

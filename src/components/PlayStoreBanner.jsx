@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTheme } from "../lib/ThemeContext";
+import { themePalette } from "../lib/themePalette";
 
 const STORAGE_KEY = "meetmap:mobile-app-promo-snooze-until";
 const SNOOZE_MS = 10 * 24 * 60 * 60 * 1000;
@@ -43,6 +44,7 @@ const dm = "'DM Sans', sans-serif";
 
 export default function PlayStoreBanner() {
   const { isLight } = useTheme();
+  const t = themePalette(isLight);
   const [visible, setVisible] = useState(false);
   const isDesktopLayout = useDesktopLayout();
   const barRef = useRef(null);
@@ -102,14 +104,14 @@ export default function PlayStoreBanner() {
 
   if (!visible || typeof document === "undefined") return null;
 
-  const border = isLight ? "#E5E5E5" : "#2A2A2A";
-  const bg = isLight ? "#FFFFFF" : "#141414";
-  const text = isLight ? "#222" : "#E8E8E8";
-  const muted = isLight ? "#666" : "#9A9A9A";
+  const border = t.border;
+  const bg = t.card;
+  const text = t.text;
+  const muted = t.muted;
 
   const btnPrimary = {
-    background: "#FF6B35",
-    color: "#0A0A0A",
+    background: t.accent,
+    color: t.onAccent,
     fontFamily: bebas,
     fontSize: 14,
     letterSpacing: 1.05,
@@ -212,7 +214,7 @@ export default function PlayStoreBanner() {
                 fontFamily: bebas,
                 fontSize: 16,
                 letterSpacing: 1.2,
-                color: "#FF6B35",
+                color: t.accent,
               }}
             >
               MEET MAP IS ON IOS AND ANDROID
@@ -290,7 +292,7 @@ export default function PlayStoreBanner() {
                   fontFamily: bebas,
                   fontSize: 17,
                   letterSpacing: 1.2,
-                  color: "#FF6B35",
+                  color: t.accent,
                   marginBottom: 4,
                 }}
               >

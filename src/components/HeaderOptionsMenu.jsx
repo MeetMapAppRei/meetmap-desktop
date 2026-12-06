@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { setDirectionsAppPreference } from "../lib/directionsAppPreference";
+import { ACCENT } from "../lib/themePalette";
+import { useDirectionsAppPreference } from "../lib/useDirectionsAppPreference";
 
 function MenuToggle({ label, active, onClick, isLight, panelBorder }) {
   return (
@@ -24,7 +27,7 @@ function MenuToggle({ label, active, onClick, isLight, panelBorder }) {
         gap: 8,
       }}
     >
-      <span style={{ width: 16, color: active ? "#FF6B35" : panelBorder }}>
+      <span style={{ width: 16, color: active ? ACCENT : panelBorder }}>
         {active ? "✓" : "○"}
       </span>
       {label}
@@ -57,6 +60,7 @@ export default function HeaderOptionsMenu({
   navBtnBorderRadius,
 }) {
   const [open, setOpen] = useState(false);
+  const directionsApp = useDirectionsAppPreference();
   const [menuPos, setMenuPos] = useState(null);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -107,7 +111,7 @@ export default function HeaderOptionsMenu({
 
   const triggerStyle = {
     background: topBtnBg,
-    border: `1px solid ${hasActiveFilters ? "#FF6B35" : topBtnBorder}`,
+    border: `1px solid ${hasActiveFilters ? ACCENT : topBtnBorder}`,
     color: hasActiveFilters ? (isLight ? "#D1491A" : "#FF8A5C") : topBtnColor,
     borderRadius: navBtnBorderRadius,
     padding: `0 ${navBtnPaddingX}px`,
@@ -221,6 +225,25 @@ export default function HeaderOptionsMenu({
         isLight={isLight}
         panelBorder={panelBorder}
       />
+
+      <div
+        style={{ height: 1, background: panelBorder, margin: "6px 0 4px" }}
+      />
+      <div style={sectionLabelStyle}>Directions</div>
+      {[
+        ["apple", "Apple Maps"],
+        ["google", "Google Maps"],
+        ["waze", "Waze"],
+      ].map(([value, label]) => (
+        <MenuToggle
+          key={value}
+          label={label}
+          active={directionsApp === value}
+          onClick={() => setDirectionsAppPreference(value)}
+          isLight={isLight}
+          panelBorder={panelBorder}
+        />
+      ))}
 
       {canAccessImports && (
         <>

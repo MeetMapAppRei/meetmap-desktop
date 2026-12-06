@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ACCENT, ON_ACCENT } from '../lib/themePalette'
 import { useHasPosted } from '../hooks/useHasPosted'
 
 export default function FirstEventNudge({ userId, onPost }) {
@@ -16,7 +17,7 @@ export default function FirstEventNudge({ userId, onPost }) {
     <div
       style={{
         background: '#121212',
-        border: '1px solid #FF6B3544',
+        border: `1px solid ${ACCENT}44`,
         borderRadius: 12,
         padding: 12,
         color: '#EEE',
@@ -32,8 +33,8 @@ export default function FirstEventNudge({ userId, onPost }) {
       <button
         onClick={onPost}
         style={{
-          background: '#FF6B35',
-          color: '#0A0A0A',
+          background: ACCENT,
+          color: ON_ACCENT,
           border: 'none',
           borderRadius: 10,
           padding: '9px 12px',

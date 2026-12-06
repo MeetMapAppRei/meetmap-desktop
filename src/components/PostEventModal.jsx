@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { ACCENT, ON_ACCENT } from "../lib/themePalette";
 import { createEvent, uploadEventPhoto } from "../lib/supabase";
 import { geocodeAddress } from "../lib/geocode";
 import { buildEventLocationQuery } from "../lib/eventLocation";
@@ -328,7 +329,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
                 fontFamily: "'Bebas Neue'",
                 fontSize: 28,
                 letterSpacing: 2,
-                color: "#FF6B35",
+                color: ACCENT,
               }}
             >
               POST A MEET
@@ -352,10 +353,10 @@ export default function PostEventModal({ user, onClose, onPosted }) {
             onClick={() => !scanning && flyerRef.current.click()}
             style={{
               border: scanning
-                ? "2px solid #FF6B35"
+                ? `2px solid ${ACCENT}`
                 : flyerSuccess
                   ? "2px solid #7CFF6B44"
-                  : "2px dashed #FF6B3555",
+                  : `2px dashed ${ACCENT}55`,
               borderRadius: 12,
               padding: "14px 18px",
               marginBottom: 20,
@@ -376,7 +377,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
                   fontFamily: "'Bebas Neue'",
                   fontSize: 18,
                   letterSpacing: 1.5,
-                  color: flyerSuccess ? "#7CFF6B" : "#FF6B35",
+                  color: flyerSuccess ? "#7CFF6B" : ACCENT,
                   overflowWrap: "anywhere",
                 }}
               >
@@ -407,7 +408,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
                 style={{
                   width: 20,
                   height: 20,
-                  border: "2px solid #FF6B35",
+                  border: `2px solid ${ACCENT}`,
                   borderTopColor: "transparent",
                   borderRadius: "50%",
                   animation: "spin 0.8s linear infinite",
@@ -542,7 +543,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
                   marginBottom: 4,
                   minWidth: 0,
                   borderColor:
-                    addressStatus === "found" ? "#FF6B3555" : "#1E1E1E",
+                    addressStatus === "found" ? `${ACCENT}55` : "#1E1E1E",
                 }}
                 placeholder="123 Main St, City, ST"
                 value={form.address}
@@ -565,7 +566,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
                   <span style={{ color: "#444" }}>🔍 Looking up...</span>
                 )}
                 {!geocoding && addressStatus === "found" && (
-                  <span style={{ color: "#FF6B35" }}>✓ Address found</span>
+                  <span style={{ color: ACCENT }}>✓ Address found</span>
                 )}
                 {!geocoding && addressStatus === "notfound" && (
                   <span style={{ color: "#FF9944" }}>
@@ -634,8 +635,8 @@ export default function PostEventModal({ user, onClose, onPosted }) {
             disabled={loading || scanning}
             style={{
               width: "100%",
-              background: loading || scanning ? "#222" : "#FF6B35",
-              color: loading || scanning ? "#555" : "#0A0A0A",
+              background: loading || scanning ? "#222" : ACCENT,
+              color: loading || scanning ? "#555" : ON_ACCENT,
               border: "none",
               borderRadius: 10,
               padding: 14,

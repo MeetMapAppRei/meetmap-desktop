@@ -27,6 +27,9 @@ import {
 import { isEventUpcoming } from "./lib/eventSchedule";
 import { dedupeEventsByLikelyDuplicate } from "./lib/eventDedupe";
 import { ThemeProvider, useTheme } from "./lib/ThemeContext";
+import { themePalette } from "./lib/themePalette";
+import { withLocalPromotedSamples } from "./lib/localPromotedSample";
+import { IconSearch, LogoMark } from "./components/Icons";
 import MapView from "./components/MapView";
 import EventPanel from "./components/EventPanel";
 import PostEventModal from "./components/PostEventModal";
@@ -139,6 +142,15 @@ const weekRangeKeysLocal = (now = new Date()) => {
   return { startKey: toDateKeyLocal(start), endKey: toDateKeyLocal(end) };
 };
 
+const weekendRangeKeysLocal = (now = new Date()) => {
+  const { startKey } = weekRangeKeysLocal(now);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startKey)) return { startKey: "", endKey: "" };
+  const [year, month, day] = startKey.split("-").map(Number);
+  const friday = new Date(year, month - 1, day + 4, 12, 0, 0, 0);
+  const sunday = new Date(year, month - 1, day + 6, 12, 0, 0, 0);
+  return { startKey: toDateKeyLocal(friday), endKey: toDateKeyLocal(sunday) };
+};
+
 const WEEKDAY_OPTIONS = [
   { value: "all", label: "All Week" },
   { value: "1", label: "Monday" },
@@ -158,10 +170,21 @@ const EVENT_TYPE_OPTIONS = [
   { value: "cruise", label: "Cruise" },
 ];
 
-const DATE_SORT_OPTIONS = [
-  { value: "soonest", label: "Soonest First" },
-  { value: "latest", label: "Latest First" },
+const SORT_CHECK_OPTIONS = [
+  { key: "soonest", label: "Soonest" },
+  { key: "nearest", label: "Nearest" },
+  { key: "latest", label: "Latest" },
 ];
+
+const MILES_PER_DAY = 80;
+
+function sortChecksLabel(checks) {
+  const parts = [];
+  if (checks.soonest) parts.push("Soonest");
+  if (checks.latest) parts.push("Latest");
+  if (checks.nearest) parts.push("Nearest");
+  return parts.join(" + ") || "Soonest";
+}
 
 const weekdayValueForDateKey = (dateKey) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ""))) return "";
@@ -220,6 +243,7 @@ function AppInner() {
   }, []);
 
   const { isLight, toggleTheme } = useTheme();
+  const t = themePalette(isLight);
   const [isCompactNav, setIsCompactNav] = useState(() =>
     typeof window === "undefined"
       ? false
@@ -274,7 +298,12 @@ function AppInner() {
   );
   const [thisWeekOnly, setThisWeekOnly] = useState(false);
   const [thisWeekDay, setThisWeekDay] = useState("all");
-  const [dateSort, setDateSort] = useState("soonest");
+  const [dateQuick, setDateQuick] = useState(null);
+  const [sortChecks, setSortChecks] = useState({
+    soonest: true,
+    nearest: false,
+    latest: false,
+  });
   const [filterMenuOpen, setFilterMenuOpen] = useState(null);
 
   const [showImportQueue, setShowImportQueue] = useState(false);
@@ -311,16 +340,16 @@ function AppInner() {
   );
   const canAccessImports = isImportAdminUser(user);
 
-  const topBtnBorder = isLight ? "#E5E5E5" : "#1E1E1E";
-  const topBtnColor = isLight ? "#444" : "#555";
-  const topBtnBg = isLight ? "#FFFFFF" : "none";
+  const topBtnBorder = t.iconBorder;
+  const topBtnColor = t.iconText;
+  const topBtnBg = isLight ? t.card : "none";
   const navBtnHeight = 36;
   const showCoffee = shouldShowBuyDeveloperCoffee();
   const navBtnPaddingX = 12;
   const navBtnBorderRadius = 10;
-  const filterChipBg = isLight ? "#F2F2F2" : "#1A1A1A";
-  const filterChipBorder = isLight ? "#E5E5E5" : "#2A2A2A";
-  const filterChipText = isLight ? "#4A4A4A" : "#A8A8A8";
+  const filterChipBg = t.chipBg;
+  const filterChipBorder = t.chipBorder;
+  const filterChipText = t.chipText;
   const filterChipBaseStyle = {
     border: "1px solid",
     borderRadius: 20,
@@ -335,19 +364,19 @@ function AppInner() {
   };
   const filterChipStyle = (active, activeStyle = {}) => ({
     ...filterChipBaseStyle,
-    background: active ? activeStyle.background || "#FF6B35" : filterChipBg,
-    color: active ? activeStyle.color || "#0A0A0A" : filterChipText,
+    background: active ? activeStyle.background || t.accent : filterChipBg,
+    color: active ? activeStyle.color || t.onAccent : filterChipText,
     borderColor: active
-      ? activeStyle.borderColor || "#FF6B35"
+      ? activeStyle.borderColor || t.accent
       : filterChipBorder,
   });
   const handleNearMeRadiusInput = (event) => {
     setNearMeRadiusMiles(clampNearMeRadiusMiles(event.target.value));
   };
   const subtleActiveFilterChipStyle = {
-    background: isLight ? "#FFF3ED" : "#222",
-    color: isLight ? "#D1491A" : "#aaa",
-    borderColor: "#FF6B35",
+    background: t.accentWash,
+    color: t.accentText,
+    borderColor: t.accent,
   };
 
   useEffect(() => {
@@ -574,7 +603,13 @@ function AppInner() {
   const loadEvents = async () => {
     setLoading(true);
     try {
-      const data = await fetchEvents({ showPast, type: typeFilter, search });
+      const data = await fetchEvents(
+        { showPast, type: typeFilter, search },
+        (rows) => {
+          setEvents(rows || []);
+          setLoading(false);
+        },
+      );
       setEvents(data || []);
     } catch (e) {
       console.error(e);
@@ -696,9 +731,10 @@ function AppInner() {
     return R * c;
   };
 
+  const listedEvents = withLocalPromotedSamples(filtered);
   const baseEvents = showSavedOnly
-    ? filtered.filter((e) => savedEventIds.includes(e.id))
-    : filtered;
+    ? listedEvents.filter((e) => savedEventIds.includes(e.id))
+    : listedEvents;
 
   const statusFilteredEvents = dedupeEventsByLikelyDuplicate(
     showCanceled
@@ -732,6 +768,9 @@ function AppInner() {
 
   const { startKey: thisWeekStartKey, endKey: thisWeekEndKey } =
     weekRangeKeysLocal();
+  const { startKey: weekendStartKey, endKey: weekendEndKey } =
+    weekendRangeKeysLocal();
+  const todayKey = toDateKeyLocal(new Date());
 
   const eventsFilteredForWeek = thisWeekOnly
     ? [...eventsForDisplay]
@@ -750,10 +789,43 @@ function AppInner() {
         })
     : eventsForDisplay;
 
-  const sortedEventsForDisplay = [...eventsFilteredForWeek].sort((a, b) => {
+  const eventsFilteredForDate =
+    dateQuick === "tonight"
+      ? eventsForDisplay.filter((e) => String(e?.date || "") === todayKey)
+      : dateQuick === "weekend"
+        ? eventsForDisplay.filter((e) => {
+            const k = String(e?.date || "");
+            if (!k || !weekendStartKey || !weekendEndKey) return false;
+            return k >= weekendStartKey && k <= weekendEndKey;
+          })
+        : eventsFilteredForWeek;
+
+  const milesFromSortOrigin = (event) => {
+    if (!nearMeCoords) return Number.POSITIVE_INFINITY;
+    const lat = Number(event?.lat);
+    const lng = Number(event?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng))
+      return Number.POSITIVE_INFINITY;
+    return distanceMiles(nearMeCoords.lat, nearMeCoords.lng, lat, lng);
+  };
+
+  const sortedEventsForDisplay = [...eventsFilteredForDate].sort((a, b) => {
     const aStart = eventStartMs(a) ?? Number.POSITIVE_INFINITY;
     const bStart = eventStartMs(b) ?? Number.POSITIVE_INFINITY;
-    return dateSort === "latest" ? bStart - aStart : aStart - bStart;
+    const aMiles = milesFromSortOrigin(a);
+    const bMiles = milesFromSortOrigin(b);
+    if (sortChecks.nearest && (sortChecks.soonest || sortChecks.latest)) {
+      const aDays = aStart / 86400000;
+      const bDays = bStart / 86400000;
+      const aScore =
+        (sortChecks.latest ? -aDays : aDays) * MILES_PER_DAY + aMiles;
+      const bScore =
+        (sortChecks.latest ? -bDays : bDays) * MILES_PER_DAY + bMiles;
+      if (aScore !== bScore) return aScore - bScore;
+    } else if (sortChecks.nearest && aMiles !== bMiles) {
+      return aMiles - bMiles;
+    }
+    return sortChecks.latest ? bStart - aStart : aStart - bStart;
   });
 
   const selectedEventIndex = selectedEvent
@@ -1008,6 +1080,45 @@ function AppInner() {
     const interval = window.setInterval(checkStatusChanges, 90 * 1000);
     return () => window.clearInterval(interval);
   }, [notificationPermission, notificationPrefs, savedEventIds, events, user]);
+
+  const toggleSortCheck = (key) => {
+    if (key === "nearest") {
+      if (sortChecks.nearest) {
+        setSortChecks((prev) => ({ ...prev, nearest: false }));
+        return;
+      }
+      if (nearMeCoords) {
+        setSortChecks((prev) => ({ ...prev, nearest: true }));
+        return;
+      }
+      setNearMeError("");
+      if (!navigator.geolocation) {
+        setNearMeError("Geolocation not supported");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setNearMeCoords({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          });
+          setSortChecks((prev) => ({ ...prev, nearest: true }));
+        },
+        (err) => {
+          setNearMeError(err.message || "Could not get location");
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5 * 60 * 1000 },
+      );
+      return;
+    }
+    setSortChecks((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      if (key === "soonest" && next.soonest) next.latest = false;
+      if (key === "latest" && next.latest) next.soonest = false;
+      if (!next.soonest && !next.latest && !next.nearest) next.soonest = true;
+      return next;
+    });
+  };
 
   const requestNearMe = () => {
     setNearMeError("");
@@ -1389,7 +1500,7 @@ function AppInner() {
         display: "flex",
         flexDirection: "column",
         height: "100vh",
-        background: isLight ? "#F6F6F6" : "#0A0A0A",
+        background: t.page,
         overflow: "hidden",
         paddingTop: "var(--meetmap-play-promo-top, 0px)",
       }}
@@ -1398,8 +1509,8 @@ function AppInner() {
       <nav
         style={{
           height: showCoffee ? "auto" : isCompactNav ? 104 : 58,
-          background: isLight ? "#FFFFFF" : "#0D0D0D",
-          borderBottom: `1px solid ${isLight ? "#E5E5E5" : "#1A1A1A"}`,
+          background: isLight ? t.card : t.page,
+          borderBottom: `1px solid ${t.headerBorder}`,
           display: "flex",
           alignItems: "center",
           alignContent: "center",
@@ -1432,16 +1543,16 @@ function AppInner() {
               flexShrink: 0,
             }}
           >
-            <span style={{ fontSize: 22 }}>🚗</span>
+            <LogoMark size={28} />
             <div
               style={{
                 fontFamily: "'Bebas Neue', sans-serif",
                 fontSize: 24,
                 letterSpacing: 3,
+                color: t.text,
               }}
             >
-              <span style={{ color: "#FF6B35" }}>MEET</span>
-              <span style={{ color: isLight ? "#111" : "#F0F0F0" }}> MAP</span>
+              MEET MAP
             </div>
           </div>
 
@@ -1458,7 +1569,7 @@ function AppInner() {
               flexShrink: 0,
             }}
           >
-            <span style={{ color: "#FF6B35", fontWeight: 700 }}>
+            <span style={{ color: t.text, fontWeight: 700 }}>
               {upcomingCount}
             </span>{" "}
             upcoming events
@@ -1480,11 +1591,11 @@ function AppInner() {
                 left: 12,
                 top: "50%",
                 transform: "translateY(-50%)",
-                fontSize: 14,
-                color: isLight ? "#444" : "#444",
+                color: t.muted,
+                display: "inline-flex",
               }}
             >
-              🔍
+              <IconSearch size={15} />
             </span>
             <input
               value={search}
@@ -1579,9 +1690,9 @@ function AppInner() {
                     width: 198,
                     padding: "8px 11px",
                     borderRadius: 16,
-                    border: "1px solid #FF6B35",
-                    background: isLight ? "#FFF3ED" : "#20140F",
-                    color: isLight ? "#D1491A" : "#FF8A5C",
+                    border: `1px solid ${t.accent}`,
+                    background: t.accentWashStrong,
+                    color: t.accentText,
                     boxShadow: `0 12px 32px ${isLight ? "#00000018" : "#00000066"}`,
                     fontFamily: "'DM Sans', sans-serif",
                     fontSize: 12,
@@ -1605,13 +1716,56 @@ function AppInner() {
                     style={{
                       flex: 1,
                       minWidth: 0,
-                      accentColor: "#FF6B35",
+                      accentColor: t.accent,
                       cursor: "pointer",
                     }}
                   />
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFilterMenuOpen(null);
+                setThisWeekOnly(false);
+                setThisWeekDay("all");
+                setDateQuick((current) =>
+                  current === "tonight" ? null : "tonight",
+                );
+              }}
+              style={{
+                ...filterChipStyle(
+                  dateQuick === "tonight",
+                  subtleActiveFilterChipStyle,
+                ),
+                textTransform: "uppercase",
+                letterSpacing: 0.5,
+              }}
+            >
+              {dateQuick === "tonight" ? "✓ Tonight" : "Tonight"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFilterMenuOpen(null);
+                setThisWeekOnly(false);
+                setThisWeekDay("all");
+                setDateQuick((current) =>
+                  current === "weekend" ? null : "weekend",
+                );
+              }}
+              style={{
+                ...filterChipStyle(
+                  dateQuick === "weekend",
+                  subtleActiveFilterChipStyle,
+                ),
+                textTransform: "uppercase",
+                letterSpacing: 0.5,
+              }}
+            >
+              {dateQuick === "weekend" ? "✓ This Weekend" : "This Weekend"}
+            </button>
 
             <div style={{ position: "relative", flexShrink: 0 }}>
               <button
@@ -1656,6 +1810,7 @@ function AppInner() {
                       onClick={() => {
                         setThisWeekOnly(true);
                         setThisWeekDay(day.value);
+                        setDateQuick(null);
                         setFilterMenuOpen(null);
                       }}
                       style={{
@@ -1667,9 +1822,7 @@ function AppInner() {
                         padding: "8px 10px",
                         background:
                           thisWeekOnly && thisWeekDay === day.value
-                            ? isLight
-                              ? "#FFF3ED"
-                              : "#24140E"
+                            ? t.selectedMenu
                             : "transparent",
                         color: isLight ? "#222" : "#EDEDED",
                         fontFamily: "'DM Sans', sans-serif",
@@ -1760,9 +1913,7 @@ function AppInner() {
                         padding: "8px 10px",
                         background:
                           typeFilter === type.value
-                            ? isLight
-                              ? "#FFF3ED"
-                              : "#24140E"
+                            ? t.selectedMenu
                             : "transparent",
                         color: isLight ? "#222" : "#EDEDED",
                         fontFamily: "'DM Sans', sans-serif",
@@ -1778,25 +1929,83 @@ function AppInner() {
               )}
             </div>
 
-            <select
-              value={dateSort}
-              onChange={(e) => setDateSort(e.target.value)}
-              aria-label="Sort events by date"
-              title="Sort events by date"
-              style={{
-                ...filterChipStyle(false),
-                padding: "5px 28px 5px 13px",
-                fontWeight: 700,
-                textTransform: "uppercase",
-                letterSpacing: 0.5,
-              }}
-            >
-              {DATE_SORT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            <div style={{ position: "relative", flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() =>
+                  setFilterMenuOpen((v) => (v === "sort" ? null : "sort"))
+                }
+                aria-expanded={filterMenuOpen === "sort"}
+                aria-label="Sort events"
+                title="Check Soonest and Nearest together to rank by both"
+                style={{
+                  ...filterChipStyle(
+                    sortChecks.nearest || sortChecks.latest,
+                    subtleActiveFilterChipStyle,
+                  ),
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                  fontWeight: 700,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {sortChecksLabel(sortChecks)} ▾
+              </button>
+              {filterMenuOpen === "sort" && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 8px)",
+                    left: 0,
+                    zIndex: 30,
+                    minWidth: 220,
+                    background: isLight ? "#FFFFFF" : "#111",
+                    border: `1px solid ${filterChipBorder}`,
+                    borderRadius: 12,
+                    padding: "8px 8px 10px",
+                    boxShadow: `0 12px 32px ${isLight ? "#00000018" : "#00000066"}`,
+                  }}
+                >
+                  {SORT_CHECK_OPTIONS.map((option) => (
+                    <label
+                      key={option.key}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "7px 8px",
+                        borderRadius: 8,
+                        cursor: "pointer",
+                        fontFamily: "'DM Sans', sans-serif",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: isLight ? "#222" : "#EDEDED",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(sortChecks[option.key])}
+                        onChange={() => toggleSortCheck(option.key)}
+                        style={{ accentColor: t.accent }}
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                  <div
+                    style={{
+                      padding: "6px 8px 2px",
+                      fontFamily: "'DM Sans', sans-serif",
+                      fontSize: 11,
+                      lineHeight: 1.4,
+                      color: t.muted,
+                    }}
+                  >
+                    Check Soonest and Nearest together. Closer and sooner events
+                    rise.
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {activeCityFilter && (
@@ -1806,9 +2015,9 @@ function AppInner() {
                 setActiveCityFilter("");
               }}
               style={{
-                background: isLight ? "#FFF3ED" : "#20140F",
-                border: `1px solid ${isLight ? "#F0C3B3" : "#3A241C"}`,
-                color: isLight ? "#D1491A" : "#FF8A5C",
+                background: t.accentWashStrong,
+                border: `1px solid ${t.radiusBorder}`,
+                color: t.accentText,
                 borderRadius: 999,
                 padding: "6px 12px",
                 fontFamily: "'DM Sans', sans-serif",
@@ -1890,8 +2099,8 @@ function AppInner() {
                 rel="noopener noreferrer"
                 style={{
                   background: "transparent",
-                  border: "1px solid #FF6B35",
-                  color: "#FF6B35",
+                  border: `1px solid ${t.accent}`,
+                  color: t.accent,
                   borderRadius: navBtnBorderRadius,
                   padding: `0 ${navBtnPaddingX}px`,
                   height: navBtnHeight,
@@ -1925,8 +2134,8 @@ function AppInner() {
               <button
                 onClick={() => setShowPost(true)}
                 style={{
-                  background: "#FF6B35",
-                  color: "#0A0A0A",
+                  background: t.accent,
+                  color: t.onAccent,
                   border: "none",
                   borderRadius: 10,
                   padding: `0 ${navBtnPaddingX}px`,
@@ -1980,8 +2189,8 @@ function AppInner() {
               <button
                 onClick={() => setShowAuth(true)}
                 style={{
-                  background: "#FF6B35",
-                  color: "#0A0A0A",
+                  background: t.accent,
+                  color: t.onAccent,
                   border: "none",
                   borderRadius: 10,
                   padding: `0 ${navBtnPaddingX}px`,
@@ -2050,6 +2259,21 @@ function AppInner() {
         </div>
       </nav>
 
+      {nearMeError ? (
+        <div
+          style={{
+            flexShrink: 0,
+            padding: "6px 16px",
+            fontFamily: "'DM Sans', sans-serif",
+            fontSize: 12,
+            color: t.accentText,
+            background: t.accentWash,
+          }}
+        >
+          {nearMeError}
+        </div>
+      ) : null}
+
       {/* MAIN CONTENT — map left, list right */}
       <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
         {/* MAP — left side, takes remaining space */}
@@ -2067,8 +2291,8 @@ function AppInner() {
         <div
           style={{
             width: "clamp(420px, 34vw, 560px)",
-            background: isLight ? "#FFFFFF" : "#0D0D0D",
-            borderLeft: `1px solid ${isLight ? "#E5E5E5" : "#1A1A1A"}`,
+            background: isLight ? t.card : t.page,
+            borderLeft: `1px solid ${t.border}`,
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
@@ -2089,6 +2313,7 @@ function AppInner() {
             onHover={setHoveredEvent}
             savedEventIds={savedEventIds}
             onToggleSaved={handleToggleSaved}
+            distanceOrigin={sortChecks.nearest ? nearMeCoords : null}
           />
         </div>
       </div>

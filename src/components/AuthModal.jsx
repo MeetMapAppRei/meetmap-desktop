@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ACCENT, ON_ACCENT } from '../lib/themePalette'
 import { getAuthRedirectUrl } from '../lib/apiOrigin'
 import { signIn, signUp, supabase } from '../lib/supabase'
 
@@ -124,7 +125,7 @@ export default function AuthModal({ onClose, onSuccess, initialMode = 'login' })
             marginBottom: 24,
           }}
         >
-          <div style={{ fontFamily: "'Bebas Neue'", fontSize: 28, letterSpacing: 2, color: '#FF6B35' }}>
+          <div style={{ fontFamily: "'Bebas Neue'", fontSize: 28, letterSpacing: 2, color: ACCENT }}>
             {titles[mode]}
           </div>
           <button
@@ -241,8 +242,8 @@ export default function AuthModal({ onClose, onSuccess, initialMode = 'login' })
           disabled={loading}
           style={{
             width: '100%',
-            background: loading ? '#222' : '#FF6B35',
-            color: loading ? '#555' : '#0A0A0A',
+            background: loading ? '#222' : ACCENT,
+            color: loading ? '#555' : ON_ACCENT,
             border: 'none',
             borderRadius: 10,
             padding: 14,
@@ -262,7 +263,7 @@ export default function AuthModal({ onClose, onSuccess, initialMode = 'login' })
               Don&apos;t have an account?{' '}
               <span
                 onClick={() => switchMode('signup')}
-                style={{ color: '#FF6B35', cursor: 'pointer', fontWeight: 600 }}
+                style={{ color: ACCENT, cursor: 'pointer', fontWeight: 600 }}
               >
                 Sign up free
               </span>
@@ -273,7 +274,7 @@ export default function AuthModal({ onClose, onSuccess, initialMode = 'login' })
               Already have an account?{' '}
               <span
                 onClick={() => switchMode('login')}
-                style={{ color: '#FF6B35', cursor: 'pointer', fontWeight: 600 }}
+                style={{ color: ACCENT, cursor: 'pointer', fontWeight: 600 }}
               >
                 Log in
               </span>
@@ -282,7 +283,7 @@ export default function AuthModal({ onClose, onSuccess, initialMode = 'login' })
           {(mode === 'reset' || mode === 'new-password') && (
             <span
               onClick={() => switchMode('login')}
-              style={{ color: '#FF6B35', cursor: 'pointer', fontWeight: 600 }}
+              style={{ color: ACCENT, cursor: 'pointer', fontWeight: 600 }}
             >
               ← Back to login
             </span>

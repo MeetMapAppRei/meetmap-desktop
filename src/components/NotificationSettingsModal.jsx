@@ -1,4 +1,5 @@
 import { useTheme } from '../lib/ThemeContext'
+import { ACCENT, ON_ACCENT } from '../lib/themePalette'
 
 function ToggleRow({ label, description, checked, disabled, onChange, isLight }) {
   return (
@@ -50,7 +51,7 @@ function ToggleRow({ label, description, checked, disabled, onChange, isLight })
           width: 18,
           height: 18,
           marginTop: 2,
-          accentColor: '#FF6B35',
+          accentColor: ACCENT,
           flexShrink: 0,
         }}
       />
@@ -162,8 +163,8 @@ export default function NotificationSettingsModal({
             onClick={onRequestEnable}
             style={{
               width: '100%',
-              background: '#FF6B35',
-              color: '#0A0A0A',
+              background: ACCENT,
+              color: ON_ACCENT,
               border: 'none',
               borderRadius: 10,
               padding: 14,
@@ -199,7 +200,7 @@ export default function NotificationSettingsModal({
                 background: 'none',
                 border: 'none',
                 padding: 0,
-                color: '#FF6B35',
+                color: ACCENT,
                 fontWeight: 700,
                 cursor: 'pointer',
                 textDecoration: 'underline',

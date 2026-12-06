@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTheme } from '../lib/ThemeContext'
+import { ACCENT, ON_ACCENT } from '../lib/themePalette'
 import { createEventReport } from '../lib/supabase'
 
 const REASONS = [
@@ -82,7 +83,7 @@ export default function ReportEventModal({ event, user, onAuthNeeded, onClose, o
       >
         <div style={{ padding: '14px 16px', borderBottom: `1px solid ${inputBorder}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 22, letterSpacing: 1.8, color: '#FF6B35' }}>
+            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 22, letterSpacing: 1.8, color: ACCENT }}>
               REPORT EVENT
             </div>
             <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: textMuted }}>
@@ -138,7 +139,7 @@ export default function ReportEventModal({ event, user, onAuthNeeded, onClose, o
             <button
               onClick={handleSubmit}
               disabled={submitting || success}
-              style={{ background: '#FF6B35', border: 'none', color: '#0A0A0A', borderRadius: 10, padding: '10px 16px', cursor: submitting || success ? 'default' : 'pointer', fontFamily: "'Bebas Neue', sans-serif", fontSize: 16, letterSpacing: 1 }}
+              style={{ background: ACCENT, border: 'none', color: ON_ACCENT, borderRadius: 10, padding: '10px 16px', cursor: submitting || success ? 'default' : 'pointer', fontFamily: "'Bebas Neue', sans-serif", fontSize: 16, letterSpacing: 1 }}
             >
               {submitting ? 'SUBMITTING…' : success ? 'RECEIVED' : 'SUBMIT'}
             </button>
