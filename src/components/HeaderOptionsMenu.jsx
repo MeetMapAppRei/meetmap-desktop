@@ -40,8 +40,6 @@ export default function HeaderOptionsMenu({
   onToggleTheme,
   alertsEnabled,
   onAlertsClick,
-  showPast,
-  onTogglePast,
   showSavedOnly,
   onToggleSavedOnly,
   savedCount,
@@ -65,7 +63,7 @@ export default function HeaderOptionsMenu({
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
 
-  const hasActiveFilters = showPast || showSavedOnly || showCanceled;
+  const hasActiveFilters = showSavedOnly || showCanceled;
 
   const updateMenuPosition = () => {
     const el = triggerRef.current;
@@ -200,13 +198,6 @@ export default function HeaderOptionsMenu({
         style={{ height: 1, background: panelBorder, margin: "6px 0 4px" }}
       />
       <div style={sectionLabelStyle}>View</div>
-      <MenuToggle
-        label="Past events"
-        active={showPast}
-        onClick={onTogglePast}
-        isLight={isLight}
-        panelBorder={panelBorder}
-      />
       <MenuToggle
         label={
           showSavedOnly && savedCount > 0
