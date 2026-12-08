@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '../lib/ThemeContext'
 import { formatEventAddressLine, getDirectionsUrl } from '../lib/eventLocation'
 import { useDirectionsAppPreference } from '../lib/useDirectionsAppPreference'
@@ -8,6 +9,16 @@ const STATUS_META = {
   moved: { label: 'Moved', fg: '#00D4FF', bg: '#00D4FF22' },
   delayed: { label: 'Delayed', fg: '#FFD700', bg: '#FFD70022' },
   canceled: { label: 'Canceled', fg: CANCELED_RED, bg: '#EF444422' },
+}
+
+const HEADER_H = 34
+const CARD_H = 110
+const CARD_POSTER_H = 135
+const OVERSCAN_PX = 700
+
+function showsPoster(event) {
+  const name = event?.profiles?.username
+  return !!(name && !/^flyer_agent/i.test(String(name).trim()))
 }
 
 function milesBetween(origin, event) {
@@ -34,6 +45,8 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
   const upcomingRest = upcoming.filter(e => !e.featured)
   const past = events.filter(e => e.date < today)
   const directionsApp = useDirectionsAppPreference()
+  const scrollRef = useRef(null)
+  const [windowRange, setWindowRange] = useState({ start: 0, end: 14 })
 
   const EventCard = ({ event }) => {
     const color = TYPE_COLORS[event.type] || TYPE_COLORS.meet
@@ -233,6 +246,64 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
     )
   }
 
+  const placed = []
+  let offset = 0
+  const pushHeader = (key, label, promotedHeader) => {
+    placed.push({
+      kind: 'header',
+      key,
+      label,
+      promotedHeader,
+      height: HEADER_H,
+      offset,
+    })
+    offset += HEADER_H
+  }
+  const pushCards = (list) => {
+    for (const event of list) {
+      const height = showsPoster(event) ? CARD_POSTER_H : CARD_H
+      placed.push({ kind: 'card', key: event.id, event, height, offset })
+      offset += height
+    }
+  }
+  if (promoted.length) {
+    pushHeader('promoted', 'Promoted', true)
+    pushCards(promoted)
+  }
+  if (upcomingRest.length) {
+    pushHeader('upcoming', `Upcoming · ${upcomingRest.length}`, false)
+    pushCards(upcomingRest)
+  }
+  if (past.length) {
+    pushHeader('past', `Past · ${past.length}`, false)
+    pushCards(past)
+  }
+  const totalHeight = offset
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return undefined
+    const update = () => {
+      const top = Math.max(0, el.scrollTop - OVERSCAN_PX)
+      const bottom = el.scrollTop + el.clientHeight + OVERSCAN_PX
+      let start = 0
+      while (start < placed.length && placed[start].offset + placed[start].height < top) start += 1
+      let end = start
+      while (end < placed.length && placed[end].offset < bottom) end += 1
+      setWindowRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [placed.length, totalHeight, loading])
+
+  const visible = placed.slice(windowRange.start, windowRange.end)
+
   if (loading) return (
     <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ color: '#333', fontFamily: "'Bebas Neue'", fontSize: 20, letterSpacing: 2 }}>LOADING...</div>
@@ -240,39 +311,26 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
   )
 
   return (
-    <div style={{ flex: 1, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: isLight ? '#E5E5E5 #FFFFFF' : '#1A1A1A #0D0D0D' }}>
+    <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: isLight ? '#E5E5E5 #FFFFFF' : '#1A1A1A #0D0D0D' }}>
       {events.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center' }}>
           <div style={{ fontFamily: "'Bebas Neue'", fontSize: 22, color: '#333', letterSpacing: 2 }}>NO EVENTS FOUND</div>
           <div style={{ fontFamily: "'DM Sans'", fontSize: 13, color: '#333', marginTop: 8 }}>Be the first to post a meet!</div>
         </div>
       ) : (
-        <>
-          {promoted.length > 0 && (
-            <>
-              <div style={{ padding: '12px 16px 8px', fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: t.accentText, letterSpacing: 2, textTransform: 'uppercase', borderBottom: `1px solid ${t.border}` }}>
-                Promoted
-              </div>
-              {promoted.map(e => <EventCard key={e.id} event={e} />)}
-            </>
-          )}
-          {upcomingRest.length > 0 && (
-            <>
-              <div style={{ padding: '12px 16px 8px', fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: isLight ? '#1F1F1F' : '#AFAFAF', letterSpacing: 2, textTransform: 'uppercase', borderBottom: `1px solid ${isLight ? '#E5E5E5' : '#141414'}` }}>
-                Upcoming · {upcomingRest.length}
-              </div>
-              {upcomingRest.map(e => <EventCard key={e.id} event={e} />)}
-            </>
-          )}
-          {past.length > 0 && (
-            <>
-              <div style={{ padding: '12px 16px 8px', fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: isLight ? '#1F1F1F' : '#AFAFAF', letterSpacing: 2, textTransform: 'uppercase', borderBottom: `1px solid ${isLight ? '#E5E5E5' : '#141414'}` }}>
-                Past · {past.length}
-              </div>
-              {past.map(e => <EventCard key={e.id} event={e} />)}
-            </>
-          )}
-        </>
+        <div style={{ position: 'relative', height: totalHeight }}>
+          {visible.map((row) => (
+            <div key={row.key} style={{ position: 'absolute', top: row.offset, left: 0, right: 0 }}>
+              {row.kind === 'header' ? (
+                <div style={{ padding: '12px 16px 8px', height: HEADER_H, boxSizing: 'border-box', fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: row.promotedHeader ? t.accentText : (isLight ? '#1F1F1F' : '#AFAFAF'), letterSpacing: 2, textTransform: 'uppercase', borderBottom: `1px solid ${row.promotedHeader ? t.border : (isLight ? '#E5E5E5' : '#141414')}` }}>
+                  {row.label}
+                </div>
+              ) : (
+                <EventCard event={row.event} />
+              )}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   )

@@ -194,7 +194,7 @@ export const createEventUpdate = async (eventId, userId, message) => {
 const EVENT_LIST_SELECT =
   "id, user_id, title, type, date, time, location, city, address, lat, lng, description, tags, host, photo_url, featured, created_at, moderation_status";
 
-export const fetchEvents = async (filters = {}) => {
+export const fetchEvents = async (filters = {}, onRows) => {
   let query = supabase
     .from("events")
     .select(`${EVENT_LIST_SELECT}, event_attendees(count)`)
@@ -214,41 +214,48 @@ export const fetchEvents = async (filters = {}) => {
   const { data, error } = await query;
   if (error) throw error;
   const rows = data || [];
+  const base = rows.map((e) => ({
+    ...e,
+    profiles: e.profiles || null,
+    status: e.status || "active",
+    status_note: e.status_note || "",
+    latest_update_id: e.latest_update_id || "",
+    latest_update_message: e.latest_update_message || "",
+    latest_update_created_at: e.latest_update_created_at || "",
+    interested_count: e.interested_count || 0,
+    going_count: e.going_count || e.event_attendees?.[0]?.count || 0,
+  }));
+  if (typeof onRows === "function") onRows(base);
   return enrichEventRows(rows);
+};
+
+const safeLookup = async (fn) => {
+  try {
+    return await fn();
+  } catch {
+    return {};
+  }
 };
 
 const enrichEventRows = async (rows) => {
   if (!Array.isArray(rows) || rows.length === 0) return [];
-  try {
-    const ids = rows.map((e) => e.id);
-    const profileMap = await fetchProfilesByIds(rows.map((e) => e.user_id));
-    const statusMap = await fetchEventStatusMap(ids);
-    const updateMap = await fetchLatestEventUpdateMap(ids);
-    const rsvpMap = await fetchEventRsvpStatsMap(ids);
-    return rows.map((e) => ({
-      ...e,
-      profiles: profileMap[e.user_id] || e.profiles || null,
-      status: statusMap[e.id]?.status || "active",
-      status_note: statusMap[e.id]?.status_note || "",
-      latest_update_id: updateMap[e.id]?.latest_update_id || "",
-      latest_update_message: updateMap[e.id]?.latest_update_message || "",
-      latest_update_created_at: updateMap[e.id]?.latest_update_created_at || "",
-      interested_count: rsvpMap[e.id]?.interested_count || 0,
-      going_count: rsvpMap[e.id]?.going_count || 0,
-    }));
-  } catch {
-    return rows.map((e) => ({
-      ...e,
-      profiles: e.profiles || null,
-      status: "active",
-      status_note: "",
-      latest_update_id: "",
-      latest_update_message: "",
-      latest_update_created_at: "",
-      interested_count: 0,
-      going_count: e.event_attendees?.[0]?.count || 0,
-    }));
-  }
+  const ids = rows.map((e) => e.id);
+  const [profileMap, statusMap, updateMap] = await Promise.all([
+    safeLookup(() => fetchProfilesByIds(rows.map((e) => e.user_id))),
+    safeLookup(() => fetchEventStatusMap(ids)),
+    safeLookup(() => fetchLatestEventUpdateMap(ids)),
+  ]);
+  return rows.map((e) => ({
+    ...e,
+    profiles: profileMap[e.user_id] || e.profiles || null,
+    status: statusMap[e.id]?.status || "active",
+    status_note: statusMap[e.id]?.status_note || "",
+    latest_update_id: updateMap[e.id]?.latest_update_id || "",
+    latest_update_message: updateMap[e.id]?.latest_update_message || "",
+    latest_update_created_at: updateMap[e.id]?.latest_update_created_at || "",
+    interested_count: 0,
+    going_count: e.event_attendees?.[0]?.count || 0,
+  }));
 };
 
 export const fetchEventById = async (eventId) => {
