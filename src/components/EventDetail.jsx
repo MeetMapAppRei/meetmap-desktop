@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { supabase, fetchComments, postComment, updateEvent, uploadEventPhoto, createEventUpdate } from '../lib/supabase'
+import { supabase, fetchComments, postComment, updateEvent, uploadEventPhoto, createEventUpdate, fetchEventById } from '../lib/supabase'
 import { useTheme } from '../lib/ThemeContext'
 import { getEventQuality } from '../lib/eventQuality'
 import ReportEventModal from './ReportEventModal'
@@ -263,6 +263,22 @@ export default function EventDetail({
     setUpdateMessage('')
     setUpdateError('')
     setCalendarMenuOpen(false)
+  }, [initialEvent])
+
+  useEffect(() => {
+    if (!initialEvent?.id || typeof initialEvent.description === 'string') return undefined
+    let cancelled = false
+    fetchEventById(initialEvent.id)
+      .then((full) => {
+        if (cancelled || !full) return
+        setEvent((current) =>
+          current?.id === full.id ? { ...current, description: full.description || '' } : current,
+        )
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [initialEvent])
 
   useEffect(() => {

@@ -1,4 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import {
+  readCachedUpcomingEvents,
+  writeCachedUpcomingEvents,
+} from "./lib/upcomingEventsBootstrap";
 import {
   supabase,
   fetchEvents,
@@ -30,7 +34,7 @@ import { ThemeProvider, useTheme } from "./lib/ThemeContext";
 import { themePalette } from "./lib/themePalette";
 import { withLocalPromotedSamples } from "./lib/localPromotedSample";
 import { IconSearch, LogoMark } from "./components/Icons";
-import MapView from "./components/MapView";
+const MapView = lazy(() => import("./components/MapView"));
 import EventPanel from "./components/EventPanel";
 import PostEventModal from "./components/PostEventModal";
 import EventDetail from "./components/EventDetail";
@@ -251,7 +255,7 @@ function AppInner() {
   );
 
   const [user, setUser] = useState(null);
-  const [events, setEvents] = useState([]);
+  const [events, setEvents] = useState(() => readCachedUpcomingEvents());
   const [filtered, setFiltered] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [hoveredEvent, setHoveredEvent] = useState(null);
@@ -287,7 +291,9 @@ function AppInner() {
     ...DEFAULT_NOTIFICATION_PREFERENCES,
   }));
   const [notificationPrefsSaving, setNotificationPrefsSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => readCachedUpcomingEvents().length === 0,
+  );
   const [mapCenter, setMapCenter] = useState(null);
 
   const [nearMeOnly, setNearMeOnly] = useState(false);
@@ -601,7 +607,9 @@ function AppInner() {
   }, []);
 
   const loadEvents = async () => {
-    setLoading(true);
+    const defaultList = !showPast && typeFilter === "all" && !search;
+    const hasCache = defaultList && readCachedUpcomingEvents().length > 0;
+    if (!hasCache) setLoading(true);
     try {
       const data = await fetchEvents(
         { showPast, type: typeFilter, search },
@@ -611,6 +619,7 @@ function AppInner() {
         },
       );
       setEvents(data || []);
+      if (defaultList) writeCachedUpcomingEvents(data || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -2278,13 +2287,19 @@ function AppInner() {
       <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
         {/* MAP — left side, takes remaining space */}
         <div style={{ flex: 1, minWidth: 520, position: "relative" }}>
-          <MapView
-            events={eventsFilteredForWeek}
-            selectedEvent={selectedEvent}
-            hoveredEvent={hoveredEvent}
-            onEventClick={handleEventClick}
-            centerOn={mapCenter}
-          />
+          <Suspense
+            fallback={
+              <div style={{ width: "100%", height: "100%", background: "#0A0A0A" }} />
+            }
+          >
+            <MapView
+              events={eventsFilteredForWeek}
+              selectedEvent={selectedEvent}
+              hoveredEvent={hoveredEvent}
+              onEventClick={handleEventClick}
+              centerOn={mapCenter}
+            />
+          </Suspense>
         </div>
 
         {/* EVENT PANEL — right sidebar */}

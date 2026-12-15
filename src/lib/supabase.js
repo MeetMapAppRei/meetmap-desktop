@@ -1,3 +1,4 @@
+import { consumeUpcomingEventsPrefetch } from "./upcomingEventsBootstrap";
 import { createClient } from "@supabase/supabase-js";
 import { compressImageForUpload } from "./compressImageForUpload";
 import { apiUrl, apiUrlCandidates } from "./apiOrigin";
@@ -7,6 +8,17 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// Public reads skip the logged-in session lock. The first open of the day
+// otherwise waits on an expired access-token refresh before the map query runs.
+const supabaseRead = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+    storageKey: "meetmap-public-read",
+  },
+});
 
 export const signUp = (email, password, username) =>
   supabase.auth.signUp({ email, password, options: { data: { username } } });
@@ -65,7 +77,7 @@ const mapCreateEventError = (error) => {
 
 const fetchEventStatusMap = async (eventIds) => {
   if (!Array.isArray(eventIds) || eventIds.length === 0) return {};
-  const { data, error } = await supabase
+  const { data, error } = await supabaseRead
     .from("event_statuses")
     .select("event_id, status, status_note")
     .in("event_id", eventIds);
@@ -102,7 +114,7 @@ const upsertEventStatus = async (
 
 const fetchLatestEventUpdateMap = async (eventIds) => {
   if (!Array.isArray(eventIds) || eventIds.length === 0) return {};
-  const { data, error } = await supabase
+  const { data, error } = await supabaseRead
     .from("event_updates")
     .select("id, event_id, message, created_at")
     .in("event_id", eventIds)
@@ -141,7 +153,7 @@ const fetchEventRsvpStatsMap = async (eventIds) => {
 const fetchProfilesByIds = async (userIds) => {
   const ids = Array.from(new Set((userIds || []).filter(Boolean)));
   if (!ids.length) return {};
-  const { data, error } = await supabase
+  const { data, error } = await supabaseRead
     .from("profiles")
     .select("id, username, avatar_url")
     .in("id", ids);
@@ -192,10 +204,34 @@ export const createEventUpdate = async (eventId, userId, message) => {
 };
 
 const EVENT_LIST_SELECT =
-  "id, user_id, title, type, date, time, location, city, address, lat, lng, description, tags, host, photo_url, featured, created_at, moderation_status";
+  "id, user_id, title, type, date, time, location, city, address, lat, lng, tags, host, photo_url, featured, created_at, moderation_status";
+
+const mapListRows = (rows) =>
+  rows.map((e) => ({
+    ...e,
+    profiles: e.profiles || null,
+    status: e.status || "active",
+    status_note: e.status_note || "",
+    latest_update_id: e.latest_update_id || "",
+    latest_update_message: e.latest_update_message || "",
+    latest_update_created_at: e.latest_update_created_at || "",
+    interested_count: e.interested_count || 0,
+    going_count: e.going_count || e.event_attendees?.[0]?.count || 0,
+  }));
+
+const isDefaultUpcomingQuery = (filters) =>
+  !filters.showPast &&
+  (!filters.type || filters.type === "all") &&
+  !filters.search;
 
 export const fetchEvents = async (filters = {}, onRows) => {
-  let query = supabase
+  let prefetchedRows = null;
+  if (isDefaultUpcomingQuery(filters)) {
+    const pending = consumeUpcomingEventsPrefetch();
+    if (pending) prefetchedRows = await pending;
+  }
+
+  let query = supabaseRead
     .from("events")
     .select(`${EVENT_LIST_SELECT}, event_attendees(count)`)
     .order("date", { ascending: true });
@@ -207,25 +243,20 @@ export const fetchEvents = async (filters = {}, onRows) => {
     );
   // Hide past events by default unless showPast is true
   if (!filters.showPast) {
-    const today = new Date().toISOString().split("T")[0];
-    query = query.gte("date", today);
+    const today = new Date();
+    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    query = query.gte("date", todayKey);
   }
 
-  const { data, error } = await query;
-  if (error) throw error;
-  const rows = data || [];
-  const base = rows.map((e) => ({
-    ...e,
-    profiles: e.profiles || null,
-    status: e.status || "active",
-    status_note: e.status_note || "",
-    latest_update_id: e.latest_update_id || "",
-    latest_update_message: e.latest_update_message || "",
-    latest_update_created_at: e.latest_update_created_at || "",
-    interested_count: e.interested_count || 0,
-    going_count: e.going_count || e.event_attendees?.[0]?.count || 0,
-  }));
-  if (typeof onRows === "function") onRows(base);
+  let rows;
+  if (Array.isArray(prefetchedRows)) {
+    rows = prefetchedRows;
+  } else {
+    const { data, error } = await query;
+    if (error) throw error;
+    rows = data || [];
+  }
+  if (typeof onRows === "function") onRows(mapListRows(rows));
   return enrichEventRows(rows);
 };
 
@@ -261,7 +292,7 @@ const enrichEventRows = async (rows) => {
 export const fetchEventById = async (eventId) => {
   const id = String(eventId || "").trim();
   if (!id) return null;
-  const { data, error } = await supabase
+  const { data, error } = await supabaseRead
     .from("events")
     .select("*, event_attendees(count)")
     .eq("id", id)
