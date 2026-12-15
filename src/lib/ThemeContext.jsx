@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 const ThemeContext = createContext(null)
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState('light') // 'dark' | 'light'
+  const [theme, setTheme] = useState('dark') // 'dark' | 'light'
 
   useEffect(() => {
     try {
@@ -20,6 +20,11 @@ export function ThemeProvider({ children }) {
     } catch {
       // ignore
     }
+    const page = theme === 'light' ? '#F6F7FB' : '#0B1220'
+    const color = theme === 'light' ? '#12141A' : '#F4F7FB'
+    document.body.style.background = page
+    document.body.style.color = color
+    document.documentElement.style.background = page
   }, [theme])
 
   const value = useMemo(

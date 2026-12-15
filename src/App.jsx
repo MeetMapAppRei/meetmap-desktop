@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   readCachedUpcomingEvents,
   writeCachedUpcomingEvents,
@@ -33,9 +33,6 @@ import { dedupeEventsByLikelyDuplicate } from "./lib/eventDedupe";
 import { ThemeProvider, useTheme } from "./lib/ThemeContext";
 import { themePalette } from "./lib/themePalette";
 import { withLocalPromotedSamples } from "./lib/localPromotedSample";
-import { IconSearch, LogoMark } from "./components/Icons";
-const MapView = lazy(() => import("./components/MapView"));
-import EventPanel from "./components/EventPanel";
 import PostEventModal from "./components/PostEventModal";
 import EventDetail from "./components/EventDetail";
 import AuthModal from "./components/AuthModal";
@@ -47,9 +44,10 @@ import {
 } from "./lib/notificationPreferences";
 import ImportQueueModal from "./components/ImportQueueModal";
 import ModerationQueueModal from "./components/ModerationQueueModal";
-import FirstEventNudge from "./components/FirstEventNudge";
-import PlayStoreBanner from "./components/PlayStoreBanner";
-import HeaderOptionsMenu from "./components/HeaderOptionsMenu";
+import LandingHeader from "./components/LandingHeader";
+import LandingHero from "./components/LandingHero";
+import MeetDirectory from "./components/MeetDirectory";
+import LandingPromo from "./components/LandingPromo";
 import {
   BUY_DEVELOPER_COFFEE_URL,
   shouldShowBuyDeveloperCoffee,
@@ -155,47 +153,13 @@ const weekendRangeKeysLocal = (now = new Date()) => {
   return { startKey: toDateKeyLocal(friday), endKey: toDateKeyLocal(sunday) };
 };
 
-const WEEKDAY_OPTIONS = [
-  { value: "all", label: "All Week" },
-  { value: "1", label: "Monday" },
-  { value: "2", label: "Tuesday" },
-  { value: "3", label: "Wednesday" },
-  { value: "4", label: "Thursday" },
-  { value: "5", label: "Friday" },
-  { value: "6", label: "Saturday" },
-  { value: "0", label: "Sunday" },
-];
-
-const EVENT_TYPE_OPTIONS = [
-  { value: "all", label: "All Events" },
-  { value: "meet", label: "Meet" },
-  { value: "car show", label: "Car Show" },
-  { value: "track day", label: "Track Day" },
-  { value: "cruise", label: "Cruise" },
-];
-
-const SORT_CHECK_OPTIONS = [
-  { key: "soonest", label: "Soonest" },
-  { key: "nearest", label: "Nearest" },
-  { key: "latest", label: "Latest" },
-];
+const monthRangeKeysLocal = (now = new Date()) => {
+  const start = new Date(now.getFullYear(), now.getMonth(), 1, 12, 0, 0, 0);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 12, 0, 0, 0);
+  return { startKey: toDateKeyLocal(start), endKey: toDateKeyLocal(end) };
+};
 
 const MILES_PER_DAY = 80;
-
-function sortChecksLabel(checks) {
-  const parts = [];
-  if (checks.soonest) parts.push("Soonest");
-  if (checks.latest) parts.push("Latest");
-  if (checks.nearest) parts.push("Nearest");
-  return parts.join(" + ") || "Soonest";
-}
-
-const weekdayValueForDateKey = (dateKey) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ""))) return "";
-  const d = new Date(`${dateKey}T12:00:00`);
-  if (!Number.isFinite(d.getTime())) return "";
-  return String(d.getDay());
-};
 
 const eventStartMs = (event) => {
   if (!event?.date) return null;
@@ -248,16 +212,12 @@ function AppInner() {
 
   const { isLight, toggleTheme } = useTheme();
   const t = themePalette(isLight);
-  const [isCompactNav, setIsCompactNav] = useState(() =>
-    typeof window === "undefined"
-      ? false
-      : window.matchMedia("(max-width: 1100px)").matches,
-  );
 
   const [user, setUser] = useState(null);
   const [events, setEvents] = useState(() => readCachedUpcomingEvents());
   const [filtered, setFiltered] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [hoveredEvent, setHoveredEvent] = useState(null);
   const [showPost, setShowPost] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
@@ -275,7 +235,7 @@ function AppInner() {
   const [search, setSearch] = useState("");
   const [activeCityFilter, setActiveCityFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
-  const [showPast, setShowPast] = useState(false);
+  const [showPast] = useState(false);
   const [showCanceled, setShowCanceled] = useState(false);
   const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [savedEventIds, setSavedEventIds] = useState([]);
@@ -302,15 +262,12 @@ function AppInner() {
   const [nearMeRadiusMiles, setNearMeRadiusMiles] = useState(
     getStoredNearMeRadiusMiles,
   );
-  const [thisWeekOnly, setThisWeekOnly] = useState(false);
-  const [thisWeekDay, setThisWeekDay] = useState("all");
   const [dateQuick, setDateQuick] = useState(null);
   const [sortChecks, setSortChecks] = useState({
     soonest: true,
     nearest: false,
     latest: false,
   });
-  const [filterMenuOpen, setFilterMenuOpen] = useState(null);
 
   const [showImportQueue, setShowImportQueue] = useState(false);
   const [showModerationQueue, setShowModerationQueue] = useState(false);
@@ -346,53 +303,10 @@ function AppInner() {
   );
   const canAccessImports = isImportAdminUser(user);
 
-  const topBtnBorder = t.iconBorder;
-  const topBtnColor = t.iconText;
-  const topBtnBg = isLight ? t.card : "none";
-  const navBtnHeight = 36;
   const showCoffee = shouldShowBuyDeveloperCoffee();
-  const navBtnPaddingX = 12;
-  const navBtnBorderRadius = 10;
-  const filterChipBg = t.chipBg;
-  const filterChipBorder = t.chipBorder;
-  const filterChipText = t.chipText;
-  const filterChipBaseStyle = {
-    border: "1px solid",
-    borderRadius: 20,
-    padding: "5px 13px",
-    fontFamily: "'DM Sans', sans-serif",
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "all 0.15s",
-    flexShrink: 0,
-    whiteSpace: "nowrap",
-  };
-  const filterChipStyle = (active, activeStyle = {}) => ({
-    ...filterChipBaseStyle,
-    background: active ? activeStyle.background || t.accent : filterChipBg,
-    color: active ? activeStyle.color || t.onAccent : filterChipText,
-    borderColor: active
-      ? activeStyle.borderColor || t.accent
-      : filterChipBorder,
-  });
   const handleNearMeRadiusInput = (event) => {
     setNearMeRadiusMiles(clampNearMeRadiusMiles(event.target.value));
   };
-  const subtleActiveFilterChipStyle = {
-    background: t.accentWash,
-    color: t.accentText,
-    borderColor: t.accent,
-  };
-
-  useEffect(() => {
-    if (typeof window === "undefined") return undefined;
-    const media = window.matchMedia("(max-width: 1100px)");
-    const sync = () => setIsCompactNav(media.matches);
-    sync();
-    media.addEventListener?.("change", sync);
-    return () => media.removeEventListener?.("change", sync);
-  }, []);
 
   useEffect(() => {
     supabase.auth
@@ -491,6 +405,7 @@ function AppInner() {
       const inList = events.find((e) => e.id === eventId);
       const open = (event) => {
         setSelectedEvent(event);
+        setDetailOpen(true);
         if (event.lat && event.lng)
           setMapCenter({ lat: event.lat, lng: event.lng });
       };
@@ -522,6 +437,12 @@ function AppInner() {
     const next = new URL(window.location.href);
     next.searchParams.delete("city");
     window.history.replaceState({}, "", `${next.pathname}${next.search}`);
+    window.requestAnimationFrame(() => {
+      document.getElementById("explore")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
   }, []);
 
   // Shared links and notification deep links (?event=uuid)
@@ -630,11 +551,13 @@ function AppInner() {
   const handleEventAdded = (event) => {
     setEvents((prev) => [event, ...prev]);
     setSelectedEvent(event);
+    setDetailOpen(true);
   };
 
   const handleEventDeleted = (id) => {
     setEvents((prev) => prev.filter((e) => e.id !== id));
     setSelectedEvent(null);
+    setDetailOpen(false);
   };
 
   const handleEventUpdated = (updatedEvent) => {
@@ -645,9 +568,9 @@ function AppInner() {
     setSelectedEvent(updatedEvent);
   };
 
-  const handleEventClick = (event) => {
+  const handleSelectEvent = (event) => {
     setSelectedEvent(event);
-    if (event.lat && event.lng)
+    if (event?.lat && event?.lng)
       setMapCenter({ lat: event.lat, lng: event.lng });
     try {
       const url = new URL(window.location.href);
@@ -656,8 +579,13 @@ function AppInner() {
     } catch {}
   };
 
+  const handleEventClick = (event) => {
+    handleSelectEvent(event);
+    setDetailOpen(true);
+  };
+
   const handleCloseEventDetail = () => {
-    setSelectedEvent(null);
+    setDetailOpen(false);
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete("event");
@@ -775,28 +703,11 @@ function AppInner() {
           })
       : statusFilteredEvents;
 
-  const { startKey: thisWeekStartKey, endKey: thisWeekEndKey } =
-    weekRangeKeysLocal();
   const { startKey: weekendStartKey, endKey: weekendEndKey } =
     weekendRangeKeysLocal();
+  const { startKey: monthStartKey, endKey: monthEndKey } =
+    monthRangeKeysLocal();
   const todayKey = toDateKeyLocal(new Date());
-
-  const eventsFilteredForWeek = thisWeekOnly
-    ? [...eventsForDisplay]
-        .filter((e) => {
-          const k = String(e?.date || "");
-          if (!k || !thisWeekStartKey || !thisWeekEndKey) return false;
-          if (k < thisWeekStartKey || k > thisWeekEndKey) return false;
-          return (
-            thisWeekDay === "all" || weekdayValueForDateKey(k) === thisWeekDay
-          );
-        })
-        .sort((a, b) => {
-          const aStart = eventStartMs(a) ?? Number.POSITIVE_INFINITY;
-          const bStart = eventStartMs(b) ?? Number.POSITIVE_INFINITY;
-          return aStart - bStart;
-        })
-    : eventsForDisplay;
 
   const eventsFilteredForDate =
     dateQuick === "tonight"
@@ -807,7 +718,13 @@ function AppInner() {
             if (!k || !weekendStartKey || !weekendEndKey) return false;
             return k >= weekendStartKey && k <= weekendEndKey;
           })
-        : eventsFilteredForWeek;
+        : dateQuick === "month"
+          ? eventsForDisplay.filter((e) => {
+              const k = String(e?.date || "");
+              if (!k || !monthStartKey || !monthEndKey) return false;
+              return k >= monthStartKey && k <= monthEndKey;
+            })
+          : eventsForDisplay;
 
   const milesFromSortOrigin = (event) => {
     if (!nearMeCoords) return Number.POSITIVE_INFINITY;
@@ -855,10 +772,6 @@ function AppInner() {
     },
     [selectedEventIndex, sortedEventsForDisplay],
   );
-
-  const upcomingCount = sortedEventsForDisplay.filter(
-    (e) => e.date >= toDateKeyLocal(new Date()),
-  ).length;
 
   useEffect(() => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -1090,50 +1003,12 @@ function AppInner() {
     return () => window.clearInterval(interval);
   }, [notificationPermission, notificationPrefs, savedEventIds, events, user]);
 
-  const toggleSortCheck = (key) => {
-    if (key === "nearest") {
-      if (sortChecks.nearest) {
-        setSortChecks((prev) => ({ ...prev, nearest: false }));
-        return;
-      }
-      if (nearMeCoords) {
-        setSortChecks((prev) => ({ ...prev, nearest: true }));
-        return;
-      }
-      setNearMeError("");
-      if (!navigator.geolocation) {
-        setNearMeError("Geolocation not supported");
-        return;
-      }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setNearMeCoords({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          });
-          setSortChecks((prev) => ({ ...prev, nearest: true }));
-        },
-        (err) => {
-          setNearMeError(err.message || "Could not get location");
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5 * 60 * 1000 },
-      );
-      return;
-    }
-    setSortChecks((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      if (key === "soonest" && next.soonest) next.latest = false;
-      if (key === "latest" && next.latest) next.soonest = false;
-      if (!next.soonest && !next.latest && !next.nearest) next.soonest = true;
-      return next;
-    });
-  };
-
   const requestNearMe = () => {
     setNearMeError("");
     if (!navigator.geolocation) {
       setNearMeError("Geolocation not supported");
       setNearMeOnly(false);
+      setSortChecks((prev) => ({ ...prev, nearest: false }));
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -1144,10 +1019,12 @@ function AppInner() {
         });
         setNearMeOnly(true);
         setMapCenter({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setSortChecks((prev) => ({ ...prev, nearest: true, latest: false }));
       },
       (err) => {
         setNearMeError(err.message || "Could not get location");
         setNearMeOnly(false);
+        setSortChecks((prev) => ({ ...prev, nearest: false }));
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 5 * 60 * 1000 },
     );
@@ -1447,6 +1324,7 @@ function AppInner() {
       await updateFlyerImportStatus(imp.id, "approved");
       setEvents((prev) => [created, ...prev]);
       setSelectedEvent(created);
+      setDetailOpen(true);
       setShowImportQueue(false);
     } catch (e) {
       console.error("Approve failed:", e);
@@ -1503,838 +1381,111 @@ function AppInner() {
     await loadPendingImports();
   };
 
+  const scrollToId = (id) => {
+    document.getElementById(id)?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  };
+
+  const resetFilters = () => {
+    setSearch("");
+    setActiveCityFilter("");
+    setTypeFilter("all");
+    setDateQuick(null);
+    setNearMeOnly(false);
+    setNearMeError("");
+    setSortChecks({ soonest: true, nearest: false, latest: false });
+  };
+
+  const clearNearMe = () => {
+    setNearMeOnly(false);
+    setNearMeError("");
+    setSortChecks((prev) => ({ ...prev, nearest: false }));
+  };
+
+  const openPost = () => {
+    if (user) setShowPost(true);
+    else openAuth("login");
+  };
+
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        height: "100vh",
-        background: t.page,
-        overflow: "hidden",
-        paddingTop: "var(--meetmap-play-promo-top, 0px)",
-      }}
-    >
-      {/* TOP NAV — left brand, scrollable filters, pinned auth/post */}
-      <nav
-        style={{
-          height: showCoffee ? "auto" : isCompactNav ? 104 : 58,
-          background: isLight ? t.card : t.page,
-          borderBottom: `1px solid ${t.headerBorder}`,
-          display: "flex",
-          alignItems: "center",
-          alignContent: "center",
-          padding: showCoffee || isCompactNav ? "8px 16px" : "0 16px",
-          gap: isCompactNav ? "8px 12px" : 12,
-          flexWrap: isCompactNav ? "wrap" : "nowrap",
-          flexShrink: 0,
-          position: "relative",
-          zIndex: 1000,
-          minWidth: 0,
+    <div style={{ minHeight: "100%", background: t.page, color: t.text }}>
+      <LandingHeader
+        isLight={isLight}
+        onToggleTheme={toggleTheme}
+        onExplore={() => scrollToId("explore")}
+        onMap={() => scrollToId("map")}
+        onSubmit={openPost}
+        onApp={() => scrollToId("app")}
+        user={user}
+        onSignOut={() => signOut()}
+        onLogIn={() => openAuth("login")}
+        onJoin={() => openAuth("signup")}
+        showCoffee={showCoffee}
+        alertsEnabled={alertsEnabled}
+        onAlertsClick={handleAlertsClick}
+        showSavedOnly={showSavedOnly}
+        onToggleSavedOnly={() => setShowSavedOnly((p) => !p)}
+        savedCount={savedEventIds.length}
+        showCanceled={showCanceled}
+        onToggleCanceled={() => setShowCanceled((p) => !p)}
+        canAccessImports={canAccessImports}
+        pendingImportsCount={imports.length}
+        onOpenImports={() => setShowImportQueue(true)}
+        onOpenAutoImports={() => setShowAutoImportReview(true)}
+        onOpenModeration={() => setShowModerationQueue(true)}
+      />
+      <LandingHero
+        isLight={isLight}
+        search={search}
+        onSearchChange={(value) => {
+          setSearch(value);
+          if (activeCityFilter) setActiveCityFilter("");
         }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            flex: "0 0 auto",
-            minWidth: 0,
-            order: 1,
-          }}
-        >
-          {/* Logo */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              marginRight: 4,
-              flexShrink: 0,
-            }}
-          >
-            <LogoMark size={28} />
-            <div
-              style={{
-                fontFamily: "'Bebas Neue', sans-serif",
-                fontSize: 24,
-                letterSpacing: 3,
-                color: t.text,
-              }}
-            >
-              MEET MAP
-            </div>
-          </div>
+        dateQuick={dateQuick}
+        onDateQuick={setDateQuick}
+        typeFilter={typeFilter}
+        onTypeFilter={setTypeFilter}
+        nearMeOnly={nearMeOnly}
+        nearMeRadiusMiles={nearMeRadiusMiles}
+        nearMeError={nearMeError}
+        onRequestNearMe={requestNearMe}
+        onClearNearMe={clearNearMe}
+        onRadiusChange={handleNearMeRadiusInput}
+        radiusMin={MIN_NEAR_ME_RADIUS_MILES}
+        radiusMax={MAX_NEAR_ME_RADIUS_MILES}
+        radiusStep={NEAR_ME_RADIUS_STEP_MILES}
+        onSearchMeets={() => scrollToId("explore")}
+        activeCityFilter={activeCityFilter}
+        onClearCity={() => {
+          setSearch("");
+          setActiveCityFilter("");
+        }}
+      />
+      <MeetDirectory
+        isLight={isLight}
+        events={sortedEventsForDisplay}
+        loading={loading}
+        selectedEvent={selectedEvent}
+        hoveredEvent={hoveredEvent}
+        onEventClick={handleEventClick}
+        onSelect={handleSelectEvent}
+        onHover={setHoveredEvent}
+        onOpenDetail={handleEventClick}
+        distanceOrigin={nearMeOnly ? nearMeCoords : null}
+        onReset={resetFilters}
+        mapCenter={mapCenter}
+        userId={user?.id}
+        onPost={openPost}
+      />
+      <LandingPromo
+        isLight={isLight}
+        onExplore={() => scrollToId("explore")}
+        onSubmit={openPost}
+      />
 
-          {/* Upcoming badge */}
-          <div
-            style={{
-              display: isCompactNav ? "none" : "block",
-              fontFamily: "'DM Sans', sans-serif",
-              fontSize: 12,
-              color: "#555",
-              borderLeft: "1px solid #1A1A1A",
-              paddingLeft: 12,
-              whiteSpace: "nowrap",
-              flexShrink: 0,
-            }}
-          >
-            <span style={{ color: t.text, fontWeight: 700 }}>
-              {upcomingCount}
-            </span>{" "}
-            upcoming events
-          </div>
-
-          {/* Search */}
-          <div
-            style={{
-              flex: "0 1 auto",
-              width: isCompactNav ? 220 : 280,
-              maxWidth: isCompactNav ? 220 : 280,
-              minWidth: isCompactNav ? 180 : 220,
-              position: "relative",
-            }}
-          >
-            <span
-              style={{
-                position: "absolute",
-                left: 12,
-                top: "50%",
-                transform: "translateY(-50%)",
-                color: t.muted,
-                display: "inline-flex",
-              }}
-            >
-              <IconSearch size={15} />
-            </span>
-            <input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                if (activeCityFilter) setActiveCityFilter("");
-              }}
-              placeholder="Search events, city, tags..."
-              style={{
-                width: "100%",
-                height: 36,
-                background: isLight ? "#FFFFFF" : "#141414",
-                border: `1px solid ${isLight ? "#E5E5E5" : "#1E1E1E"}`,
-                borderRadius: 10,
-                padding: "0 12px 0 36px",
-                color: isLight ? "#222" : "#F0F0F0",
-                fontSize: 14,
-                outline: "none",
-                cursor: "text",
-              }}
-            />
-          </div>
-        </div>
-
-        <div
-          style={{
-            flex: "1 1 auto",
-            flexBasis: isCompactNav ? "100%" : "auto",
-            minWidth: 0,
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            flexWrap: "nowrap",
-            overflow: "visible",
-            order: isCompactNav ? 3 : 2,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              gap: 6,
-              flex: "1 1 auto",
-              minWidth: 0,
-              overflow: "visible",
-              paddingBottom: isCompactNav ? 0 : 4,
-              scrollbarWidth: "none",
-            }}
-          >
-            {/* All Events */}
-            <button
-              onClick={() => setTypeFilter("all")}
-              style={{
-                ...filterChipStyle(typeFilter === "all"),
-              }}
-            >
-              All Events
-            </button>
-
-            {/* Near Me (next to All Events) */}
-            <div
-              style={{
-                position: "relative",
-                flex: "0 0 auto",
-                zIndex: nearMeOnly ? 1000 : 1,
-              }}
-            >
-              <button
-                onClick={() => {
-                  if (nearMeOnly) setNearMeOnly(false);
-                  else requestNearMe();
-                }}
-                style={{
-                  ...filterChipStyle(nearMeOnly, subtleActiveFilterChipStyle),
-                  textTransform: "uppercase",
-                  letterSpacing: 0.5,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {nearMeOnly ? "✓ Near Me" : "Near Me"}
-              </button>
-
-              {nearMeOnly && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 8px)",
-                    left: 0,
-                    zIndex: 1000,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 9,
-                    width: 198,
-                    padding: "8px 11px",
-                    borderRadius: 16,
-                    border: `1px solid ${t.accent}`,
-                    background: t.accentWashStrong,
-                    color: t.accentText,
-                    boxShadow: `0 12px 32px ${isLight ? "#00000018" : "#00000066"}`,
-                    fontFamily: "'DM Sans', sans-serif",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  <span style={{ minWidth: 42, whiteSpace: "nowrap" }}>
-                    {nearMeRadiusMiles} mi
-                  </span>
-                  <input
-                    type="range"
-                    min={MIN_NEAR_ME_RADIUS_MILES}
-                    max={MAX_NEAR_ME_RADIUS_MILES}
-                    step={NEAR_ME_RADIUS_STEP_MILES}
-                    value={nearMeRadiusMiles}
-                    onInput={handleNearMeRadiusInput}
-                    onChange={handleNearMeRadiusInput}
-                    aria-label="Near Me radius"
-                    title="Adjust the Near Me search radius"
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      accentColor: t.accent,
-                      cursor: "pointer",
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setFilterMenuOpen(null);
-                setThisWeekOnly(false);
-                setThisWeekDay("all");
-                setDateQuick((current) =>
-                  current === "tonight" ? null : "tonight",
-                );
-              }}
-              style={{
-                ...filterChipStyle(
-                  dateQuick === "tonight",
-                  subtleActiveFilterChipStyle,
-                ),
-                textTransform: "uppercase",
-                letterSpacing: 0.5,
-              }}
-            >
-              {dateQuick === "tonight" ? "✓ Tonight" : "Tonight"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFilterMenuOpen(null);
-                setThisWeekOnly(false);
-                setThisWeekDay("all");
-                setDateQuick((current) =>
-                  current === "weekend" ? null : "weekend",
-                );
-              }}
-              style={{
-                ...filterChipStyle(
-                  dateQuick === "weekend",
-                  subtleActiveFilterChipStyle,
-                ),
-                textTransform: "uppercase",
-                letterSpacing: 0.5,
-              }}
-            >
-              {dateQuick === "weekend" ? "✓ This Weekend" : "This Weekend"}
-            </button>
-
-            <div style={{ position: "relative", flexShrink: 0 }}>
-              <button
-                type="button"
-                onClick={() =>
-                  setFilterMenuOpen((v) => (v === "week" ? null : "week"))
-                }
-                style={{
-                  ...filterChipStyle(thisWeekOnly, subtleActiveFilterChipStyle),
-                  textTransform: "uppercase",
-                  letterSpacing: 0.5,
-                }}
-                title={
-                  thisWeekOnly && thisWeekStartKey && thisWeekEndKey
-                    ? `Showing events ${thisWeekStartKey} to ${thisWeekEndKey}`
-                    : "Choose a day this week"
-                }
-              >
-                {thisWeekOnly
-                  ? `✓ ${WEEKDAY_OPTIONS.find((day) => day.value === thisWeekDay)?.label || "This Week"}`
-                  : "This Week ▾"}
-              </button>
-              {filterMenuOpen === "week" && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 8px)",
-                    left: 0,
-                    zIndex: 1000,
-                    minWidth: 150,
-                    background: isLight ? "#FFFFFF" : "#111",
-                    border: `1px solid ${filterChipBorder}`,
-                    borderRadius: 12,
-                    padding: 6,
-                    boxShadow: `0 12px 32px ${isLight ? "#00000018" : "#00000066"}`,
-                  }}
-                >
-                  {WEEKDAY_OPTIONS.map((day) => (
-                    <button
-                      key={day.value}
-                      type="button"
-                      onClick={() => {
-                        setThisWeekOnly(true);
-                        setThisWeekDay(day.value);
-                        setDateQuick(null);
-                        setFilterMenuOpen(null);
-                      }}
-                      style={{
-                        display: "block",
-                        width: "100%",
-                        textAlign: "left",
-                        border: "none",
-                        borderRadius: 8,
-                        padding: "8px 10px",
-                        background:
-                          thisWeekOnly && thisWeekDay === day.value
-                            ? t.selectedMenu
-                            : "transparent",
-                        color: isLight ? "#222" : "#EDEDED",
-                        fontFamily: "'DM Sans', sans-serif",
-                        fontSize: 12,
-                        fontWeight:
-                          thisWeekOnly && thisWeekDay === day.value ? 700 : 500,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {day.label}
-                    </button>
-                  ))}
-                  {thisWeekOnly && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setThisWeekOnly(false);
-                        setThisWeekDay("all");
-                        setFilterMenuOpen(null);
-                      }}
-                      style={{
-                        display: "block",
-                        width: "100%",
-                        textAlign: "left",
-                        border: "none",
-                        borderTop: `1px solid ${filterChipBorder}`,
-                        marginTop: 4,
-                        padding: "8px 10px",
-                        background: "transparent",
-                        color: isLight ? "#777" : "#888",
-                        fontFamily: "'DM Sans', sans-serif",
-                        fontSize: 12,
-                        cursor: "pointer",
-                      }}
-                    >
-                      Clear week filter
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div style={{ position: "relative", flexShrink: 0 }}>
-              <button
-                type="button"
-                onClick={() =>
-                  setFilterMenuOpen((v) => (v === "type" ? null : "type"))
-                }
-                style={{
-                  ...filterChipStyle(typeFilter !== "all"),
-                  textTransform: "capitalize",
-                  letterSpacing: 0.3,
-                }}
-              >
-                {EVENT_TYPE_OPTIONS.find((type) => type.value === typeFilter)
-                  ?.label || "Event Type"}{" "}
-                ▾
-              </button>
-              {filterMenuOpen === "type" && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 8px)",
-                    left: 0,
-                    zIndex: 1000,
-                    minWidth: 150,
-                    background: isLight ? "#FFFFFF" : "#111",
-                    border: `1px solid ${filterChipBorder}`,
-                    borderRadius: 12,
-                    padding: 6,
-                    boxShadow: `0 12px 32px ${isLight ? "#00000018" : "#00000066"}`,
-                  }}
-                >
-                  {EVENT_TYPE_OPTIONS.map((type) => (
-                    <button
-                      key={type.value}
-                      type="button"
-                      onClick={() => {
-                        setTypeFilter(type.value);
-                        setFilterMenuOpen(null);
-                      }}
-                      style={{
-                        display: "block",
-                        width: "100%",
-                        textAlign: "left",
-                        border: "none",
-                        borderRadius: 8,
-                        padding: "8px 10px",
-                        background:
-                          typeFilter === type.value
-                            ? t.selectedMenu
-                            : "transparent",
-                        color: isLight ? "#222" : "#EDEDED",
-                        fontFamily: "'DM Sans', sans-serif",
-                        fontSize: 12,
-                        fontWeight: typeFilter === type.value ? 700 : 500,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {type.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div style={{ position: "relative", flexShrink: 0 }}>
-              <button
-                type="button"
-                onClick={() =>
-                  setFilterMenuOpen((v) => (v === "sort" ? null : "sort"))
-                }
-                aria-expanded={filterMenuOpen === "sort"}
-                aria-label="Sort events"
-                title="Check Soonest and Nearest together to rank by both"
-                style={{
-                  ...filterChipStyle(
-                    sortChecks.nearest || sortChecks.latest,
-                    subtleActiveFilterChipStyle,
-                  ),
-                  textTransform: "uppercase",
-                  letterSpacing: 0.5,
-                  fontWeight: 700,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {sortChecksLabel(sortChecks)} ▾
-              </button>
-              {filterMenuOpen === "sort" && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 8px)",
-                    left: 0,
-                    zIndex: 30,
-                    minWidth: 220,
-                    background: isLight ? "#FFFFFF" : "#111",
-                    border: `1px solid ${filterChipBorder}`,
-                    borderRadius: 12,
-                    padding: "8px 8px 10px",
-                    boxShadow: `0 12px 32px ${isLight ? "#00000018" : "#00000066"}`,
-                  }}
-                >
-                  {SORT_CHECK_OPTIONS.map((option) => (
-                    <label
-                      key={option.key}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        padding: "7px 8px",
-                        borderRadius: 8,
-                        cursor: "pointer",
-                        fontFamily: "'DM Sans', sans-serif",
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: isLight ? "#222" : "#EDEDED",
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(sortChecks[option.key])}
-                        onChange={() => toggleSortCheck(option.key)}
-                        style={{ accentColor: t.accent }}
-                      />
-                      {option.label}
-                    </label>
-                  ))}
-                  <div
-                    style={{
-                      padding: "6px 8px 2px",
-                      fontFamily: "'DM Sans', sans-serif",
-                      fontSize: 11,
-                      lineHeight: 1.4,
-                      color: t.muted,
-                    }}
-                  >
-                    Check Soonest and Nearest together. Closer and sooner events
-                    rise.
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {activeCityFilter && (
-            <button
-              onClick={() => {
-                setSearch("");
-                setActiveCityFilter("");
-              }}
-              style={{
-                background: t.accentWashStrong,
-                border: `1px solid ${t.radiusBorder}`,
-                color: t.accentText,
-                borderRadius: 999,
-                padding: "6px 12px",
-                fontFamily: "'DM Sans', sans-serif",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-              title="Clear city filter"
-            >
-              City: {activeCityFilter} ×
-            </button>
-          )}
-        </div>
-
-        {/* Options + auth/post — always visible on the right */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "flex-end",
-            gap: 8,
-            flexShrink: 0,
-            marginLeft: "auto",
-            order: isCompactNav ? 2 : 3,
-          }}
-        >
-          <HeaderOptionsMenu
-            isLight={isLight}
-            onToggleTheme={toggleTheme}
-            alertsEnabled={alertsEnabled}
-            onAlertsClick={handleAlertsClick}
-            showPast={showPast}
-            onTogglePast={() => setShowPast((p) => !p)}
-            showSavedOnly={showSavedOnly}
-            onToggleSavedOnly={() => setShowSavedOnly((p) => !p)}
-            savedCount={savedEventIds.length}
-            showCanceled={showCanceled}
-            onToggleCanceled={() => setShowCanceled((p) => !p)}
-            canAccessImports={canAccessImports}
-            pendingImportsCount={imports.length}
-            onOpenImports={() => setShowImportQueue(true)}
-            onOpenAutoImports={() => setShowAutoImportReview(true)}
-            onOpenModeration={() => setShowModerationQueue(true)}
-            topBtnBg={topBtnBg}
-            topBtnBorder={topBtnBorder}
-            topBtnColor={topBtnColor}
-            navBtnHeight={navBtnHeight}
-            navBtnPaddingX={navBtnPaddingX}
-            navBtnBorderRadius={navBtnBorderRadius}
-          />
-          {user ? (
-            <div
-              style={{
-                fontFamily: "'DM Sans', sans-serif",
-                fontSize: 12,
-                color: "#555",
-                whiteSpace: "nowrap",
-                paddingBottom: 8,
-              }}
-            >
-              👤{" "}
-              <span style={{ color: "#888" }}>
-                {user.user_metadata?.username || user.email?.split("@")[0]}
-              </span>
-            </div>
-          ) : null}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "stretch",
-              gap: 6,
-            }}
-          >
-            {showCoffee ? (
-              <a
-                href={BUY_DEVELOPER_COFFEE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  background: "transparent",
-                  border: `1px solid ${t.accent}`,
-                  color: t.accent,
-                  borderRadius: navBtnBorderRadius,
-                  padding: `0 ${navBtnPaddingX}px`,
-                  height: navBtnHeight,
-                  fontFamily: "'DM Sans', sans-serif",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  cursor: "pointer",
-                  textDecoration: "none",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  lineHeight: 1,
-                  whiteSpace: "nowrap",
-                  width: "100%",
-                  boxSizing: "border-box",
-                }}
-              >
-                Buy the developer a coffee
-              </a>
-            ) : null}
-          {user ? (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "flex-end",
-                gap: 8,
-                width: "100%",
-              }}
-            >
-              <button
-                onClick={() => setShowPost(true)}
-                style={{
-                  background: t.accent,
-                  color: t.onAccent,
-                  border: "none",
-                  borderRadius: 10,
-                  padding: `0 ${navBtnPaddingX}px`,
-                  height: navBtnHeight,
-                  fontFamily: "'Bebas Neue', sans-serif",
-                  fontSize: 16,
-                  letterSpacing: 1.5,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  lineHeight: 1,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                + POST EVENT
-              </button>
-              <button
-                onClick={() => signOut()}
-                style={{
-                  background: topBtnBg,
-                  border: `1px solid ${topBtnBorder}`,
-                  borderRadius: navBtnBorderRadius,
-                  padding: `0 ${navBtnPaddingX}px`,
-                  height: navBtnHeight,
-                  color: topBtnColor,
-                  fontFamily: "'DM Sans', sans-serif",
-                  fontSize: 12,
-                  cursor: "pointer",
-                  fontWeight: 800,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  lineHeight: 1,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                Sign Out
-              </button>
-            </div>
-          ) : (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "flex-end",
-                gap: 8,
-                width: "100%",
-              }}
-            >
-              <button
-                onClick={() => setShowAuth(true)}
-                style={{
-                  background: t.accent,
-                  color: t.onAccent,
-                  border: "none",
-                  borderRadius: 10,
-                  padding: `0 ${navBtnPaddingX}px`,
-                  height: navBtnHeight,
-                  fontFamily: "'Bebas Neue', sans-serif",
-                  fontSize: 16,
-                  letterSpacing: 1.5,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  lineHeight: 1,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                + POST EVENT
-              </button>
-              <button
-                onClick={() => setShowAuth(true)}
-                style={{
-                  background: topBtnBg,
-                  border: `1px solid ${topBtnBorder}`,
-                  borderRadius: navBtnBorderRadius,
-                  padding: `0 ${navBtnPaddingX}px`,
-                  height: navBtnHeight,
-                  color: topBtnColor,
-                  fontFamily: "'DM Sans', sans-serif",
-                  fontSize: 12,
-                  cursor: "pointer",
-                  fontWeight: 800,
-                  textTransform: "capitalize",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  lineHeight: 1,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                Log In
-              </button>
-              <button
-                onClick={() => setShowAuth(true)}
-                style={{
-                  background: topBtnBg,
-                  border: `1px solid ${topBtnBorder}`,
-                  borderRadius: navBtnBorderRadius,
-                  padding: `0 ${navBtnPaddingX}px`,
-                  height: navBtnHeight,
-                  color: topBtnColor,
-                  fontFamily: "'DM Sans', sans-serif",
-                  fontSize: 12,
-                  cursor: "pointer",
-                  fontWeight: 800,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  lineHeight: 1,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                Join Free
-              </button>
-            </div>
-          )}
-          </div>
-        </div>
-      </nav>
-
-      {nearMeError ? (
-        <div
-          style={{
-            flexShrink: 0,
-            padding: "6px 16px",
-            fontFamily: "'DM Sans', sans-serif",
-            fontSize: 12,
-            color: t.accentText,
-            background: t.accentWash,
-          }}
-        >
-          {nearMeError}
-        </div>
-      ) : null}
-
-      {/* MAIN CONTENT — map left, list right */}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        {/* MAP — left side, takes remaining space */}
-        <div style={{ flex: 1, minWidth: 520, position: "relative" }}>
-          <Suspense
-            fallback={
-              <div style={{ width: "100%", height: "100%", background: "#0A0A0A" }} />
-            }
-          >
-            <MapView
-              events={eventsFilteredForWeek}
-              selectedEvent={selectedEvent}
-              hoveredEvent={hoveredEvent}
-              onEventClick={handleEventClick}
-              centerOn={mapCenter}
-            />
-          </Suspense>
-        </div>
-
-        {/* EVENT PANEL — right sidebar */}
-        <div
-          style={{
-            width: "clamp(420px, 34vw, 560px)",
-            background: isLight ? t.card : t.page,
-            borderLeft: `1px solid ${t.border}`,
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ padding: "12px 14px 0" }}>
-            <FirstEventNudge
-              userId={user?.id}
-              onPost={() => (user ? setShowPost(true) : setShowAuth(true))}
-            />
-          </div>
-          <EventPanel
-            events={sortedEventsForDisplay}
-            loading={loading}
-            selectedEvent={selectedEvent}
-            onEventClick={handleEventClick}
-            onHover={setHoveredEvent}
-            savedEventIds={savedEventIds}
-            onToggleSaved={handleToggleSaved}
-            distanceOrigin={sortChecks.nearest ? nearMeCoords : null}
-          />
-        </div>
-      </div>
-
-      {/* MODALS */}
-      {selectedEvent && (
+      {detailOpen && selectedEvent && (
         <EventDetail
           key={selectedEvent.id}
           event={selectedEvent}
@@ -2342,7 +1493,7 @@ function AppInner() {
           saved={savedEventIds.includes(selectedEvent.id)}
           onToggleSaved={() => handleToggleSaved(selectedEvent.id)}
           onClose={handleCloseEventDetail}
-          onAuthNeeded={() => setShowAuth(true)}
+          onAuthNeeded={() => openAuth("login")}
           onDeleted={handleEventDeleted}
           onUpdated={handleEventUpdated}
           onPrevious={
@@ -2429,11 +1580,10 @@ function AppInner() {
           onRequestEnable={handleEnableNotifications}
           onRequestLogin={() => {
             setShowNotificationSettings(false);
-            setShowAuth(true);
+            openAuth("login");
           }}
         />
       )}
-      <PlayStoreBanner />
     </div>
   );
 }

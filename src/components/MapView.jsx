@@ -33,8 +33,16 @@ export default function MapView({ events, selectedEvent, hoveredEvent, onEventCl
         onSelect: (event) => onEventClickRef.current?.(event),
       })
       syncEventLayers(map, eventsRef.current)
+      map.resize()
     })
-    return () => mapInstance.current?.remove()
+    const resizeObserver = new ResizeObserver(() => {
+      mapInstance.current?.resize()
+    })
+    if (mapRef.current) resizeObserver.observe(mapRef.current)
+    return () => {
+      resizeObserver.disconnect()
+      mapInstance.current?.remove()
+    }
   }, [])
 
   useEffect(() => {

@@ -14,7 +14,7 @@ function MenuToggle({ label, active, onClick, isLight, panelBorder }) {
       style={{
         width: "100%",
         textAlign: "left",
-        background: active ? (isLight ? "#FFF3ED" : "#20140F") : "transparent",
+        background: active ? (isLight ? "#FDEEF3" : "#3E1A2A") : "transparent",
         border: "none",
         padding: "10px 14px",
         fontFamily: "'DM Sans', sans-serif",
@@ -110,7 +110,7 @@ export default function HeaderOptionsMenu({
   const triggerStyle = {
     background: topBtnBg,
     border: `1px solid ${hasActiveFilters ? ACCENT : topBtnBorder}`,
-    color: hasActiveFilters ? (isLight ? "#D1491A" : "#FF8A5C") : topBtnColor,
+    color: hasActiveFilters ? ACCENT : topBtnColor,
     borderRadius: navBtnBorderRadius,
     padding: `0 ${navBtnPaddingX}px`,
     height: navBtnHeight,
@@ -138,8 +138,8 @@ export default function HeaderOptionsMenu({
     cursor: "pointer",
   };
 
-  const panelBg = isLight ? "#FFFFFF" : "#141414";
-  const panelBorder = isLight ? "#E5E5E5" : "#2A2A2A";
+  const panelBg = isLight ? "#FFFFFF" : "#121A2B";
+  const panelBorder = isLight ? "#E4E7EF" : "#243044";
   const sectionLabelStyle = {
     padding: "8px 14px 4px",
     fontFamily: "'DM Sans', sans-serif",
