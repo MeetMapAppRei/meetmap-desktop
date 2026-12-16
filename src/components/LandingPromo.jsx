@@ -399,7 +399,7 @@ export default function LandingPromo({ isLight, onExplore, onSubmit }) {
           `}</style>
           <div>
             <div style={{ marginBottom: 14 }}>
-              <BrandLockup width={200} />
+              <BrandLockup width={160} tone={isLight ? "onLight" : "onDark"} />
               <div
                 style={{
                   fontFamily: sans,
@@ -522,7 +522,7 @@ export default function LandingPromo({ isLight, onExplore, onSubmit }) {
             fontSize: 13,
           }}
         >
-          <BrandLockup width={200} />
+          <BrandLockup width={160} tone={isLight ? "onLight" : "onDark"} />
           <div>© {year} FindCarMeets.com & Meet Map. Built for enthusiasts, cruisers, and drivers.</div>
           <div style={{ display: "flex", gap: 14, fontWeight: 700 }}>
             <button type="button" onClick={onExplore} style={linkStyle(t)}>

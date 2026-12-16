@@ -131,7 +131,7 @@ export default function LandingHeader({
             padding: 0,
           }}
         >
-          <BrandLockup width={200} />
+          <BrandLockup width={160} tone={isLight ? "onLight" : "onDark"} />
         </button>
 
         <nav
