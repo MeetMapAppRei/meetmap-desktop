@@ -104,7 +104,9 @@ function EditModal({ event, user, onSaved, onCancel }) {
         ).catch(() => null)
         if (geocoded) finalCoords = geocoded
       }
-      const tags = form.tags.split(',').map(t => t.trim()).filter(Boolean)
+      const tags = Array.isArray(form.tags)
+        ? form.tags.map((t) => String(t || '').trim()).filter(Boolean)
+        : String(form.tags || '').split(',').map(t => t.trim()).filter(Boolean)
       const updates = {
         title: form.title, type: form.type, date: form.date, time: form.time,
         location: form.location, city: form.city, address: form.address,

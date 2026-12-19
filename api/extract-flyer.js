@@ -102,10 +102,18 @@ export function preferUpcomingDate(iso, now = new Date()) {
 
 function normalizeExtracted(extracted) {
   if (!extracted || typeof extracted !== "object") return extracted;
-  return refineExtractedEvent({
+  const refined = refineExtractedEvent({
     ...extracted,
     date: preferUpcomingDate(extracted.date),
   });
+  if (!refined || typeof refined !== "object") return refined;
+  const tags = Array.isArray(refined.tags)
+    ? refined.tags
+        .map((tag) => String(tag || "").trim())
+        .filter(Boolean)
+        .join(", ")
+    : String(refined.tags || "");
+  return { ...refined, tags };
 }
 
 function guessMediaTypeFromUrl(url) {

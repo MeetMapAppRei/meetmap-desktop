@@ -15,6 +15,26 @@ const FLYER_EXTRACT_MAX_BYTES = 2_200_000;
 
 const ALLOWED_EVENT_TYPES = ["meet", "car show", "track day", "cruise"];
 
+function tagsToFormText(value) {
+  if (Array.isArray(value)) {
+    return value
+      .map((tag) => String(tag || "").trim())
+      .filter(Boolean)
+      .join(", ");
+  }
+  return String(value || "");
+}
+
+function tagsToArray(value) {
+  if (Array.isArray(value)) {
+    return value.map((tag) => String(tag || "").trim()).filter(Boolean);
+  }
+  return String(value || "")
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+}
+
 function normalizeEventType(raw, fallback = "meet") {
   const cleaned = String(raw ?? "")
     .trim()
@@ -230,7 +250,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
         city: info.city || prev.city,
         host: info.host || prev.host,
         description: info.description || prev.description,
-        tags: info.tags || prev.tags,
+        tags: tagsToFormText(info.tags) || prev.tags,
       }));
       setFlyerSuccess(true);
       if (info.address || info.location || info.city) {
@@ -294,10 +314,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
         ).catch(() => null);
         if (geocoded) finalCoords = geocoded;
       }
-      const tags = form.tags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
+      const tags = tagsToArray(form.tags);
       const payload = {
         title: form.title,
         type: normalizeEventType(form.type),
