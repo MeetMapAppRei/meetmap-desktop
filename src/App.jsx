@@ -4,6 +4,7 @@ import {
   writeCachedUpcomingEvents,
 } from "./lib/upcomingEventsBootstrap";
 import { eventMatchesTypeFilter } from "./lib/eventDisplay.mjs";
+import { eventMatchesSearch } from "./lib/geoDirectory.mjs";
 import {
   supabase,
   fetchEvents,
@@ -374,27 +375,7 @@ function AppInner() {
     let result = events;
     if (typeFilter !== "all")
       result = result.filter((e) => eventMatchesTypeFilter(e, typeFilter));
-    if (search)
-      result = result.filter(
-        (e) =>
-          String(e.title || "")
-            .toLowerCase()
-            .includes(search.toLowerCase()) ||
-          String(e.city || "")
-            .toLowerCase()
-            .includes(search.toLowerCase()) ||
-          String(e.location || "")
-            .toLowerCase()
-            .includes(search.toLowerCase()) ||
-          String(e.address || "")
-            .toLowerCase()
-            .includes(search.toLowerCase()) ||
-          (Array.isArray(e.tags) ? e.tags : []).some((t) =>
-            String(t || "")
-              .toLowerCase()
-              .includes(search.toLowerCase()),
-          ),
-      );
+    if (search) result = result.filter((e) => eventMatchesSearch(e, search));
     setFiltered(result);
   }, [events, search, typeFilter]);
 
@@ -529,12 +510,12 @@ function AppInner() {
   }, []);
 
   const loadEvents = async () => {
-    const defaultList = !showPast && !search;
+    const defaultList = !showPast;
     const hasCache = defaultList && readCachedUpcomingEvents().length > 0;
     if (!hasCache) setLoading(true);
     try {
       const data = await fetchEvents(
-        { showPast, type: "all", search },
+        { showPast, type: "all" },
         (rows) => {
           setEvents(rows || []);
           setLoading(false);

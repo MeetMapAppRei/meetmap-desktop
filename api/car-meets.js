@@ -9,6 +9,7 @@ import {
   eventMatchesCity,
   eventMatchesState,
   extractStateAbbrFromCity,
+  placeLandingPath,
 } from "./_geoDirectory.js";
 
 const SITE_ORIGIN = "https://www.findcarmeets.com";
@@ -453,7 +454,7 @@ function renderNearMeHtml(events) {
       <button class="btn btn-primary" type="button" id="near-me-locate">Use my location</button>
       <a class="btn" href="${SITE_ORIGIN}/?near=1">Show nearby meets on the map</a>
     </div>
-    <form class="search-row" action="${SITE_ORIGIN}/" method="get">
+    <form class="search-row" action="/api/car-meets" method="get">
       <input type="search" name="q" placeholder="City, ZIP, or state" aria-label="City, ZIP, or state" />
       <button class="btn" type="submit">Find meets</button>
     </form>
@@ -571,6 +572,18 @@ export default async function handler(req, res) {
     return renderNearMePage(req, res);
   }
 
+  const placeQuery = String(req.query?.q || "").trim();
+  if (placeQuery && !req.query?.slug && !req.query?.city) {
+    const landing = placeLandingPath(placeQuery);
+    const dest = landing
+      ? `${SITE_ORIGIN}${landing}`
+      : `${SITE_ORIGIN}/?q=${encodeURIComponent(placeQuery)}`;
+    res.statusCode = 302;
+    res.setHeader("Location", dest);
+    res.setHeader("Cache-Control", "public, s-maxage=3600");
+    return res.end();
+  }
+
   const rawSlug = String(req.query?.slug || req.query?.city || "")
     .trim()
     .toLowerCase()
@@ -652,7 +665,7 @@ export default async function handler(req, res) {
     lead: cityEvents.length
       ? `${cityEvents.length} upcoming meets around ${placeLabel}, synced live with Meet Map.`
       : `Live car meets around ${placeLabel} and nearby ${parentState ? parentState.name : "areas"}, synced with Meet Map.`,
-    mapSearchUrl: `${SITE_ORIGIN}/?city=${encodeURIComponent(cityMeta.query)}`,
+    mapSearchUrl: `${SITE_ORIGIN}/?q=${encodeURIComponent(cityMeta.query)}`,
     events: cityEvents.slice(0, 60),
     nearbyHeading: parentState
       ? `More Upcoming Meets in ${parentState.name}`
