@@ -1504,6 +1504,7 @@ function AppInner() {
                 }
               : null
           }
+          canFeaturePinHint={canAccessImports}
         />
       )}
       {showPost && (

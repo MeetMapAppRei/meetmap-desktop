@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { supabase, fetchComments, postComment, updateEvent, uploadEventPhoto, createEventUpdate, fetchEventById, recordEventEngagement, fetchOwnerEventEngagement } from '../lib/supabase'
+import { supabase, fetchComments, postComment, updateEvent, setEventFeatured, fetchIsModerationAdmin, uploadEventPhoto, createEventUpdate, fetchEventById, recordEventEngagement, fetchOwnerEventEngagement } from '../lib/supabase'
 import { displayTags, effectiveType, eventTypeLabel } from '../lib/eventDisplay.mjs'
 import { useTheme } from '../lib/ThemeContext'
 import { getEventQuality } from '../lib/eventQuality'
@@ -225,6 +225,7 @@ export default function EventDetail({
   onPrevious,
   onNext,
   eventPosition,
+  canFeaturePinHint = false,
 }) {
   const [event, setEvent] = useState(initialEvent)
   const [comments, setComments] = useState([])
@@ -242,6 +243,8 @@ export default function EventDetail({
   const [calendarMenuOpen, setCalendarMenuOpen] = useState(false)
   const [engagement, setEngagement] = useState(null)
   const [featuring, setFeaturing] = useState(false)
+  const [isModerationAdmin, setIsModerationAdmin] = useState(false)
+  const canFeaturePin = Boolean(canFeaturePinHint || isModerationAdmin)
   const coordRepairRef = useRef(null)
 
   const { isLight } = useTheme()
@@ -273,11 +276,25 @@ export default function EventDetail({
     }
   }, [event?.id, isOwner])
 
+  useEffect(() => {
+    let cancelled = false
+    if (!user?.id) {
+      setIsModerationAdmin(false)
+      return undefined
+    }
+    fetchIsModerationAdmin(user.id).then((ok) => {
+      if (!cancelled) setIsModerationAdmin(ok)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id])
+
   const toggleFeatured = async () => {
-    if (!event?.id || featuring) return
+    if (!event?.id || featuring || !canFeaturePin) return
     setFeaturing(true)
     try {
-      const updated = await updateEvent(event.id, { featured: !event.featured })
+      const updated = await setEventFeatured(event.id, !event.featured)
       const next = { ...event, ...updated }
       setEvent(next)
       onUpdated?.(next)
@@ -697,6 +714,29 @@ export default function EventDetail({
                 )}
               </div>
 
+              {canFeaturePin && (
+                <button
+                  type="button"
+                  onClick={toggleFeatured}
+                  disabled={featuring}
+                  style={{
+                    width: '100%',
+                    marginBottom: 8,
+                    background: event.featured ? colors.accentWash : 'transparent',
+                    color: colors.accentText,
+                    border: `1px solid ${colors.accent}`,
+                    borderRadius: 8,
+                    padding: '10px',
+                    fontFamily: "'DM Sans', sans-serif",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: featuring ? 'default' : 'pointer',
+                  }}
+                >
+                  {event.featured ? 'Remove featured pin' : 'Feature this pin'}
+                </button>
+              )}
+
               {/* Owner controls */}
               {isOwner && (
                 <div style={{ marginBottom: 8 }}>
@@ -705,26 +745,6 @@ export default function EventDetail({
                       {engagement.opens} opens · {engagement.directions} direction taps
                     </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={toggleFeatured}
-                    disabled={featuring}
-                    style={{
-                      width: '100%',
-                      marginBottom: 8,
-                      background: event.featured ? colors.accentWash : 'transparent',
-                      color: colors.accentText,
-                      border: `1px solid ${colors.accent}`,
-                      borderRadius: 8,
-                      padding: '10px',
-                      fontFamily: "'DM Sans', sans-serif",
-                      fontSize: 13,
-                      fontWeight: 700,
-                      cursor: featuring ? 'default' : 'pointer',
-                    }}
-                  >
-                    {event.featured ? 'Remove featured pin' : 'Feature this pin'}
-                  </button>
                   <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                     <input
                       value={updateMessage}
