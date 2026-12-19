@@ -6,6 +6,7 @@ import { recordEventEngagement } from '../lib/supabase'
 import { useDirectionsAppPreference } from '../lib/useDirectionsAppPreference'
 import { formatEventWhen } from '../lib/formatEventWhen'
 import { CANCELED_RED, TYPE_COLORS, themePalette } from '../lib/themePalette'
+import { isEventPromoted } from '../lib/eventPromotion.mjs'
 
 const STATUS_META = {
   moved: { label: 'Moved', fg: '#00D4FF', bg: '#00D4FF22' },
@@ -43,8 +44,8 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
   const t = themePalette(isLight)
   const today = new Date().toISOString().split('T')[0]
   const upcoming = events.filter(e => e.date >= today)
-  const promoted = upcoming.filter(e => e.featured)
-  const upcomingRest = upcoming.filter(e => !e.featured)
+  const promoted = upcoming.filter(e => isEventPromoted(e))
+  const upcomingRest = upcoming.filter(e => !isEventPromoted(e))
   const past = events.filter(e => e.date < today)
   const directionsApp = useDirectionsAppPreference()
   const scrollRef = useRef(null)
@@ -79,7 +80,7 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
         style={{
           padding: '14px 16px', cursor: 'pointer', borderBottom: `1px solid ${t.border}`,
           background: isSelected ? t.sunken : 'transparent',
-          borderLeft: event.featured ? `3px solid ${t.accent}` : isSelected ? `3px solid ${color}` : '3px solid transparent',
+          borderLeft: isEventPromoted(event) ? `3px solid ${t.accent}` : isSelected ? `3px solid ${color}` : '3px solid transparent',
           transition: 'all 0.15s', opacity: isPast ? 0.5 : 1,
         }}
       >
@@ -114,7 +115,7 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
                   {statusMeta.label}
                 </span>
               )}
-              {event.featured && (
+              {isEventPromoted(event) && (
                 <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: t.accentText, background: t.accentWash, borderRadius: 999, padding: '2px 7px', letterSpacing: 0.4 }}>
                   Promoted
                 </span>

@@ -1,6 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
 import { displayTags, eventTypeLabel } from "../src/lib/eventDisplay.mjs";
 import {
+  isEventPromoted,
+  todayKeyPacific,
+} from "../src/lib/eventPromotion.mjs";
+import {
   CITY_BY_SLUG,
   CITY_PAGES,
   CORE_STATE_SLUGS,
@@ -89,7 +93,7 @@ async function fetchUpcomingEvents() {
   const { data, error } = await supabase
     .from("events")
     .select(
-      "id, title, type, date, time, location, city, address, host, tags, photo_url, featured, moderation_status, lat, lng",
+      "id, title, type, date, time, location, city, address, host, tags, photo_url, featured, featured_from, featured_until, moderation_status, lat, lng",
     )
     .gte("date", floorDate)
     .order("date", { ascending: true })
@@ -101,9 +105,15 @@ async function fetchUpcomingEvents() {
     return [];
   }
 
-  return (data || []).filter(
-    (row) => !row.moderation_status || row.moderation_status === "active",
-  );
+  const today = todayKeyPacific();
+  return (data || [])
+    .filter(
+      (row) => !row.moderation_status || row.moderation_status === "active",
+    )
+    .sort(
+      (a, b) =>
+        Number(isEventPromoted(b, today)) - Number(isEventPromoted(a, today)),
+    );
 }
 
 function renderEventCard(event) {
@@ -125,7 +135,7 @@ function renderEventCard(event) {
     <article class="card"${geo}>
       <div class="card-top">
         <span class="pill">${esc(label)}</span>
-        ${event.featured ? '<span class="pill pill-promo">Promoted</span>' : ""}
+        ${isEventPromoted(event, todayKeyPacific()) ? '<span class="pill pill-promo">Promoted</span>' : ""}
         <time datetime="${esc(event.date || "")}">${esc(when)}</time>
       </div>
       <h3><a href="${href}">${esc(event.title || "Car Meet")}</a></h3>
