@@ -2,11 +2,13 @@ import { createClient } from "@supabase/supabase-js";
 import { displayTags, eventTypeLabel } from "../src/lib/eventDisplay.mjs";
 import {
   CITY_BY_SLUG,
+  CITY_PAGES,
   CORE_STATE_SLUGS,
   STATE_BY_ABBR,
   STATE_BY_SLUG,
   eventMatchesCity,
   eventMatchesState,
+  extractStateAbbrFromCity,
 } from "./_geoDirectory.js";
 
 const SITE_ORIGIN = "https://www.findcarmeets.com";
@@ -86,7 +88,7 @@ async function fetchUpcomingEvents() {
   const { data, error } = await supabase
     .from("events")
     .select(
-      "id, title, type, date, time, location, city, address, host, tags, photo_url, featured, moderation_status",
+      "id, title, type, date, time, location, city, address, host, tags, photo_url, featured, moderation_status, lat, lng",
     )
     .gte("date", floorDate)
     .order("date", { ascending: true })
@@ -111,9 +113,15 @@ function renderEventCard(event) {
     .join(" · ");
   const tags = displayTags(event.tags, 4);
   const href = `${SITE_ORIGIN}/?event=${encodeURIComponent(event.id)}`;
+  const lat = Number(event.lat);
+  const lng = Number(event.lng);
+  const geo =
+    Number.isFinite(lat) && Number.isFinite(lng)
+      ? ` data-lat="${lat}" data-lng="${lng}"`
+      : "";
 
   return `
-    <article class="card">
+    <article class="card"${geo}>
       <div class="card-top">
         <span class="pill">${esc(label)}</span>
         ${event.featured ? '<span class="pill pill-promo">Promoted</span>' : ""}
@@ -324,10 +332,13 @@ function summarizeCities(events) {
 }
 
 function buildRelatedLinks(currentUrl) {
-  const links = CORE_STATE_SLUGS.map((slug) => {
-    const st = STATE_BY_SLUG.get(slug);
-    return [`${SITE_ORIGIN}/car-meets/${slug}/`, `${st.name} Car Meets`];
-  });
+  const links = [
+    [`${SITE_ORIGIN}/find-car-meets-near-me/`, "Car Meets Near Me"],
+    ...CORE_STATE_SLUGS.map((slug) => {
+      const st = STATE_BY_SLUG.get(slug);
+      return [`${SITE_ORIGIN}/car-meets/${slug}/`, `${st.name} Car Meets`];
+    }),
+  ];
   links.push(
     [`${SITE_ORIGIN}/car-meets-in-new-york/`, "New York City"],
     [`${SITE_ORIGIN}/car-meets-in-philadelphia/`, "Philadelphia"],
@@ -338,11 +349,226 @@ function buildRelatedLinks(currentUrl) {
   return links.filter(([href]) => href !== currentUrl);
 }
 
+function statesWithUpcomingMeets(events) {
+  const slugs = new Set(CORE_STATE_SLUGS);
+  for (const event of events) {
+    const abbr = extractStateAbbrFromCity(
+      event.city || event.address || event.location || "",
+    );
+    const state = abbr ? STATE_BY_ABBR.get(abbr) : null;
+    if (state) slugs.add(state.slug);
+  }
+  return [...slugs]
+    .map((slug) => STATE_BY_SLUG.get(slug))
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function renderNearMeHtml(events) {
+  const canonicalUrl = `${SITE_ORIGIN}/find-car-meets-near-me/`;
+  const title = "Car Meets Near Me | FindCarMeets & Meet Map";
+  const description =
+    "Find car meets near me. See upcoming car meets, cars and coffee, car shows, cruises, and track days near your location or city.";
+  const states = statesWithUpcomingMeets(events);
+  const jsonLd = buildJsonLd({
+    canonicalUrl,
+    heading: "Car Meets Near Me",
+    events: events.slice(0, 50),
+  });
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${esc(title)}</title>
+  <meta name="description" content="${esc(description)}" />
+  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <link rel="canonical" href="${esc(canonicalUrl)}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Meet Map" />
+  <meta property="og:title" content="${esc(title)}" />
+  <meta property="og:description" content="${esc(description)}" />
+  <meta property="og:url" content="${esc(canonicalUrl)}" />
+  <meta property="og:image" content="${SITE_ORIGIN}/og-image.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${esc(title)}" />
+  <meta name="twitter:description" content="${esc(description)}" />
+  <script type="application/ld+json">${jsonLd}</script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: #0B1220; color: #F4F7FB; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+    a { color: #FF7B9C; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    header { border-bottom: 1px solid #1E293B; background: #0F172A; }
+    .nav { max-width: 980px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .brand { font-weight: 800; font-size: 16px; color: #F4F7FB; letter-spacing: -0.02em; }
+    .brand span { color: #E23B62; }
+    .nav-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; border: 1px solid #334155; color: #F4F7FB; background: transparent; cursor: pointer; }
+    .btn-primary { background: #E23B62; border-color: #E23B62; color: #FFFFFF; }
+    main { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+    .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #FF7B9C; margin: 0 0 8px; }
+    h1 { font-size: clamp(28px, 4vw, 38px); line-height: 1.15; letter-spacing: -0.03em; margin: 0 0 10px; }
+    .lead { color: #94A3B8; font-size: 16px; max-width: 720px; margin: 0 0 18px; }
+    .hero-actions, .search-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    .search-row input { flex: 1 1 220px; min-width: 0; height: 42px; border-radius: 999px; border: 1px solid #334155; background: #111827; color: #F4F7FB; padding: 0 14px; font-size: 14px; }
+    .status { min-height: 20px; margin: 0 0 16px; color: #CBD5E1; font-size: 14px; }
+    .section-title { font-size: 19px; margin: 28px 0 14px; letter-spacing: -0.02em; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+    .card { background: #111827; border: 1px solid #1F2937; border-radius: 14px; padding: 15px 16px; display: flex; flex-direction: column; gap: 6px; }
+    .card-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #94A3B8; }
+    .pill { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #FF8DA8; background: rgba(226, 59, 98, 0.16); padding: 2px 8px; border-radius: 999px; }
+    .pill-promo { color: #FDE68A; background: rgba(245, 158, 11, 0.18); }
+    .distance { font-size: 12px; font-weight: 700; color: #FDE68A; }
+    .card h3 { margin: 2px 0 0; font-size: 17px; line-height: 1.3; }
+    .card h3 a { color: #F8FAFC; }
+    .venue { margin: 0; font-size: 13px; color: #CBD5E1; }
+    .host { margin: 0; font-size: 12px; color: #94A3B8; }
+    .card-bottom { margin-top: auto; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag { font-size: 11px; color: #94A3B8; background: #1E293B; padding: 2px 8px; border-radius: 999px; }
+    .cta-link { font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .empty { background: #111827; border: 1px solid #1F2937; border-radius: 14px; padding: 20px; color: #CBD5E1; }
+    footer { border-top: 1px solid #1E293B; margin-top: 44px; padding-top: 22px; font-size: 13px; color: #94A3B8; }
+    .links { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <a class="brand" href="${SITE_ORIGIN}/">FindCarMeets<span>.com</span> · Meet Map</a>
+      <div class="nav-actions">
+        <a class="btn btn-primary" href="${SITE_ORIGIN}/?near=1">Open Nearby Map</a>
+        <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener noreferrer">iOS App</a>
+        <a class="btn" href="${PLAY_STORE_URL}" target="_blank" rel="noopener noreferrer">Android App</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <p class="eyebrow">Live Car Meet Directory · Updated from Meet Map</p>
+    <h1>Car Meets Near Me</h1>
+    <p class="lead">Find car meets near you. Allow location to sort upcoming meets by distance, or search your city. Each listing shows the date, venue, and directions.</p>
+    <div class="hero-actions">
+      <button class="btn btn-primary" type="button" id="near-me-locate">Use my location</button>
+      <a class="btn" href="${SITE_ORIGIN}/?near=1">Show nearby meets on the map</a>
+    </div>
+    <form class="search-row" action="${SITE_ORIGIN}/" method="get">
+      <input type="search" name="q" placeholder="City, ZIP, or state" aria-label="City, ZIP, or state" />
+      <button class="btn" type="submit">Find meets</button>
+    </form>
+    <p class="status" id="near-me-status">${
+      events.length
+        ? `${events.length} upcoming car meets are listed below. Use your location to put the closest ones first.`
+        : "No upcoming meets are pinned yet."
+    }</p>
+    <section aria-label="Upcoming car meets near me">
+      <h2 class="section-title" id="near-me-heading">${
+        events.length ? "Upcoming Car Meets" : "Upcoming Car Meets"
+      }</h2>
+      ${
+        events.length
+          ? `<div class="grid" id="near-me-grid">${events.map(renderEventCard).join("")}</div>`
+          : `<div class="empty">No upcoming meets are pinned yet. Open the <a href="${SITE_ORIGIN}/">live map</a> or post a public flyer.</div>`
+      }
+    </section>
+    <footer>
+      <strong>Browse car meets by city</strong>
+      <div class="links">
+        ${CITY_PAGES.map(
+          (city) =>
+            `<a href="${SITE_ORIGIN}/car-meets-in-${esc(city.slug)}/">${esc(city.name)}</a>`,
+        ).join("")}
+      </div>
+      <strong>Browse car meets by state</strong>
+      <div class="links">
+        ${states
+          .map(
+            (state) =>
+              `<a href="${SITE_ORIGIN}/car-meets/${esc(state.slug)}/">${esc(state.name)}</a>`,
+          )
+          .join("")}
+      </div>
+      <div>© ${new Date().getUTCFullYear()} FindCarMeets.com &amp; Meet Map · No login required to browse meets or open directions.</div>
+    </footer>
+  </main>
+  <script>
+    (function () {
+      var button = document.getElementById("near-me-locate");
+      var status = document.getElementById("near-me-status");
+      var heading = document.getElementById("near-me-heading");
+      var grid = document.getElementById("near-me-grid");
+      if (!button || !grid) return;
+      function miles(lat1, lng1, lat2, lng2) {
+        var toRad = Math.PI / 180;
+        var dLat = (lat2 - lat1) * toRad;
+        var dLng = (lng2 - lng1) * toRad;
+        var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+      button.addEventListener("click", function () {
+        if (!navigator.geolocation) {
+          status.textContent = "Location is not available in this browser. Search your city instead.";
+          return;
+        }
+        status.textContent = "Finding car meets near you…";
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          var lat = pos.coords.latitude;
+          var lng = pos.coords.longitude;
+          var cards = Array.prototype.slice.call(grid.querySelectorAll(".card"));
+          cards.forEach(function (card) {
+            var cardLat = Number(card.getAttribute("data-lat"));
+            var cardLng = Number(card.getAttribute("data-lng"));
+            var distance = Number.isFinite(cardLat) && Number.isFinite(cardLng)
+              ? miles(lat, lng, cardLat, cardLng)
+              : Number.POSITIVE_INFINITY;
+            card.setAttribute("data-distance", String(distance));
+            var label = card.querySelector(".distance");
+            if (!label) {
+              label = document.createElement("span");
+              label.className = "distance";
+              var top = card.querySelector(".card-top");
+              if (top) top.appendChild(label);
+            }
+            label.textContent = Number.isFinite(distance) ? Math.round(distance) + " mi" : "";
+          });
+          cards.sort(function (a, b) {
+            return Number(a.getAttribute("data-distance")) - Number(b.getAttribute("data-distance"));
+          });
+          cards.forEach(function (card) { grid.appendChild(card); });
+          heading.textContent = "Car Meets Near You";
+          status.textContent = "Closest upcoming meets are listed first.";
+        }, function () {
+          status.textContent = "Location was not shared. Search your city, or browse by state below.";
+        }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 });
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+async function renderNearMePage(req, res) {
+  const events = await fetchUpcomingEvents();
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Cache-Control",
+    "public, s-maxage=1800, stale-while-revalidate=86400",
+  );
+  return res.status(200).end(renderNearMeHtml(events));
+}
+
 export default async function handler(req, res) {
   if (req.method !== "GET") {
     res.statusCode = 405;
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     return res.end("Method not allowed");
+  }
+
+  if (String(req.query?.near || "") === "1") {
+    return renderNearMePage(req, res);
   }
 
   const rawSlug = String(req.query?.slug || req.query?.city || "")

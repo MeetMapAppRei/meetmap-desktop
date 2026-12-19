@@ -1031,6 +1031,15 @@ function AppInner() {
     );
   };
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("near") !== "1") return;
+    const next = new URL(window.location.href);
+    next.searchParams.delete("near");
+    window.history.replaceState({}, "", `${next.pathname}${next.search}${next.hash}`);
+    requestNearMe();
+  }, []);
+
   const loadPendingImports = async () => {
     if (!user || !canAccessImports) return;
     setImportsLoading(true);

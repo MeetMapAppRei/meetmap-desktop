@@ -554,6 +554,9 @@ export default function LandingPromo({ isLight, onExplore, onSubmit }) {
             color: t.secondary,
           }}
         >
+          <a href="/find-car-meets-near-me/" style={{ color: t.secondary, fontWeight: 700 }}>
+            Car meets near me
+          </a>
           <span style={{ fontWeight: 700 }}>Browse by state:</span>
           <a href="/car-meets/new-jersey/" style={{ color: t.secondary }}>New Jersey</a>
           <a href="/car-meets/new-york/" style={{ color: t.secondary }}>New York</a>

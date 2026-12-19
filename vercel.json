@@ -28,6 +28,14 @@
       "destination": "/api/sitemap.xml"
     },
     {
+      "source": "/find-car-meets-near-me/",
+      "destination": "/api/car-meets?near=1"
+    },
+    {
+      "source": "/find-car-meets-near-me",
+      "destination": "/api/car-meets?near=1"
+    },
+    {
       "source": "/car-meets/:slug/",
       "destination": "/api/car-meets?slug=:slug"
     },

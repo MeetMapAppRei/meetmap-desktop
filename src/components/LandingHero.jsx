@@ -150,7 +150,10 @@ export default function LandingHero({
         }}
       >
         Discover cars and coffee, car shows, cruises, and track days near you,
-        with pins from the Meet Map app.
+        with pins from the Meet Map app.{" "}
+        <a href="/find-car-meets-near-me/" style={{ color: t.accent, fontWeight: 700 }}>
+          Find car meets near me
+        </a>
       </p>
 
       <div

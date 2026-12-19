@@ -102,6 +102,12 @@ export default async function handler(req, res) {
       priority: "1.0",
       lastmod: now,
     }),
+    buildUrlEntry({
+      loc: `${SITE_ORIGIN}/find-car-meets-near-me/`,
+      changefreq: "daily",
+      priority: "0.95",
+      lastmod: now,
+    }),
   ];
 
   const stateSlugs = new Set([...CORE_STATE_SLUGS, ...stateLastmods.keys()]);
