@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
-import { supabase, fetchComments, postComment, updateEvent, uploadEventPhoto, createEventUpdate, fetchEventById } from '../lib/supabase'
+import { supabase, fetchComments, postComment, updateEvent, uploadEventPhoto, createEventUpdate, fetchEventById, recordEventEngagement, fetchOwnerEventEngagement } from '../lib/supabase'
+import { displayTags, effectiveType, eventTypeLabel } from '../lib/eventDisplay.mjs'
 import { useTheme } from '../lib/ThemeContext'
 import { getEventQuality } from '../lib/eventQuality'
 import ReportEventModal from './ReportEventModal'
@@ -239,13 +240,15 @@ export default function EventDetail({
   const [showReport, setShowReport] = useState(false)
   const [expandedPhoto, setExpandedPhoto] = useState(false)
   const [calendarMenuOpen, setCalendarMenuOpen] = useState(false)
+  const [engagement, setEngagement] = useState(null)
+  const [featuring, setFeaturing] = useState(false)
   const coordRepairRef = useRef(null)
 
   const { isLight } = useTheme()
   const colors = themePalette(isLight)
   const directionsApp = useDirectionsAppPreference()
 
-  const color = TYPE_COLORS[event.type] || TYPE_COLORS.meet
+  const color = TYPE_COLORS[effectiveType(event)] || TYPE_COLORS.meet
   const statusKey = ['active', 'moved', 'delayed', 'canceled'].includes(String(event.status || '').toLowerCase())
     ? String(event.status).toLowerCase()
     : 'active'
@@ -255,6 +258,36 @@ export default function EventDetail({
   const when = formatEventWhen(event)
   const googleCalUrl = getGoogleCalendarLink(event)
   const isOwner = user && event.user_id === user.id
+
+  useEffect(() => {
+    if (!event?.id) return undefined
+    let cancelled = false
+    recordEventEngagement(event.id, 'open').finally(() => {
+      if (cancelled || !isOwner) return
+      fetchOwnerEventEngagement(event.id).then((counts) => {
+        if (!cancelled) setEngagement(counts)
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [event?.id, isOwner])
+
+  const toggleFeatured = async () => {
+    if (!event?.id || featuring) return
+    setFeaturing(true)
+    try {
+      const updated = await updateEvent(event.id, { featured: !event.featured })
+      const next = { ...event, ...updated }
+      setEvent(next)
+      onUpdated?.(next)
+    } catch (error) {
+      console.error(error)
+    } finally {
+      setFeaturing(false)
+    }
+  }
+
   useEffect(() => {
     setEvent(initialEvent)
     setExpandedPhoto(false)
@@ -447,7 +480,7 @@ export default function EventDetail({
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex' }}>
             {/* Left — event info */}
             <div style={{ flex: 1, padding: '24px 28px', color: bodyText }}>
-              <span style={{ fontFamily: "'DM Sans'", fontSize: 11, fontWeight: 700, color, background: color + '22', padding: '3px 10px', borderRadius: 20, textTransform: 'capitalize' }}>{event.type}</span>
+              <span style={{ fontFamily: "'DM Sans'", fontSize: 11, fontWeight: 700, color, background: color + '22', padding: '3px 10px', borderRadius: 20 }}>{eventTypeLabel(event)}</span>
               {statusKey !== 'active' && (
                 <span style={{ marginLeft: 8, fontFamily: "'DM Sans'", fontSize: 11, fontWeight: 700, color: statusMeta.fg, background: statusMeta.bg, padding: '3px 10px', borderRadius: 20, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                   {statusMeta.label}
@@ -538,7 +571,7 @@ export default function EventDetail({
 
               {event.tags?.length > 0 && (
                 <div style={{ marginBottom: 16 }}>
-                  {event.tags.map(t => <span key={t} style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 600, border: `1px solid ${color}55`, color: isLight ? '#D1491A' : color, background: color + '1A', margin: '2px', fontFamily: "'DM Sans'" }}>{t}</span>)}
+                  {displayTags(event.tags, 8).map(t => <span key={t} style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 600, border: `1px solid ${color}55`, color: isLight ? '#D1491A' : color, background: color + '1A', margin: '2px', fontFamily: "'DM Sans'" }}>{t}</span>)}
                 </div>
               )}
 
@@ -601,6 +634,7 @@ export default function EventDetail({
                   href={directionsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => recordEventEngagement(event.id, 'directions')}
                   style={{
                     flex: 1,
                     background: shareBg,
@@ -666,6 +700,31 @@ export default function EventDetail({
               {/* Owner controls */}
               {isOwner && (
                 <div style={{ marginBottom: 8 }}>
+                  {engagement && (
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: colors.secondary, marginBottom: 8 }}>
+                      {engagement.opens} opens · {engagement.directions} direction taps
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={toggleFeatured}
+                    disabled={featuring}
+                    style={{
+                      width: '100%',
+                      marginBottom: 8,
+                      background: event.featured ? colors.accentWash : 'transparent',
+                      color: colors.accentText,
+                      border: `1px solid ${colors.accent}`,
+                      borderRadius: 8,
+                      padding: '10px',
+                      fontFamily: "'DM Sans', sans-serif",
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: featuring ? 'default' : 'pointer',
+                    }}
+                  >
+                    {event.featured ? 'Remove featured pin' : 'Feature this pin'}
+                  </button>
                   <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                     <input
                       value={updateMessage}

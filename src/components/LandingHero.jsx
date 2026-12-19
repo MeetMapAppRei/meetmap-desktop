@@ -20,7 +20,8 @@ export function storeUrls() {
 
 const CATEGORIES = [
   { value: "all", label: "All Meets" },
-  { value: "meet", label: "Cars & Coffee" },
+  { value: "meet", label: "Meets" },
+  { value: "cars and coffee", label: "Cars & Coffee" },
   { value: "car show", label: "Car Shows" },
   { value: "track day", label: "Track / Autocross" },
   { value: "cruise", label: "Cruises" },

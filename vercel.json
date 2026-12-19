@@ -4,7 +4,7 @@
       "maxDuration": 30
     },
     "api/extract-flyer.js": {
-      "maxDuration": 30
+      "maxDuration": 60
     },
     "api/storage-presign.js": {
       "maxDuration": 15
@@ -17,12 +17,31 @@
     },
     "api/sitemap.xml.js": {
       "maxDuration": 15
+    },
+    "api/car-meets.js": {
+      "maxDuration": 15
     }
   },
   "rewrites": [
     {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap.xml"
+    },
+    {
+      "source": "/car-meets/:slug/",
+      "destination": "/api/car-meets?slug=:slug"
+    },
+    {
+      "source": "/car-meets/:slug",
+      "destination": "/api/car-meets?slug=:slug"
+    },
+    {
+      "source": "/car-meets-in-:city/",
+      "destination": "/api/car-meets?city=:city"
+    },
+    {
+      "source": "/car-meets-in-:city",
+      "destination": "/api/car-meets?city=:city"
     }
   ]
 }

@@ -3,18 +3,12 @@ import FirstEventNudge from "./FirstEventNudge";
 import { formatEventAddressLine } from "../lib/eventLocation";
 import { formatEventWhen } from "../lib/formatEventWhen";
 import { ACCENT, TYPE_COLORS, themePalette } from "../lib/themePalette";
+import { displayTags, effectiveType, eventTypeLabel } from "../lib/eventDisplay.mjs";
 
 const MapView = lazy(() => import("./MapView"));
 
 const display = "'Inter', 'DM Sans', sans-serif";
 const sans = "'DM Sans', sans-serif";
-
-const TYPE_LABELS = {
-  meet: "Cars & Coffee",
-  "car show": "Car Show",
-  "track day": "Track / Autocross",
-  cruise: "Cruise",
-};
 
 function milesBetween(origin, event) {
   const lat = Number(event?.lat);
@@ -32,8 +26,7 @@ function milesBetween(origin, event) {
 }
 
 function tagList(event) {
-  if (Array.isArray(event?.tags)) return event.tags.filter(Boolean).slice(0, 4);
-  return [];
+  return displayTags(event?.tags);
 }
 
 export default function MeetDirectory({
@@ -163,7 +156,7 @@ export default function MeetDirectory({
             </div>
           ) : null}
           {events.map((event) => {
-            const color = TYPE_COLORS[event.type] || TYPE_COLORS.meet;
+            const color = TYPE_COLORS[effectiveType(event)] || TYPE_COLORS.meet;
             const when = formatEventWhen(event);
             const miles = milesBetween(distanceOrigin, event);
             const going = Number(event.going_count);
@@ -194,7 +187,7 @@ export default function MeetDirectory({
                       color,
                     }}
                   >
-                    {(TYPE_LABELS[event.type] || "Meet").toUpperCase()}
+                    {eventTypeLabel(event).toUpperCase()}
                     {miles ? <span style={{ color: t.muted, fontWeight: 700 }}> · {miles}</span> : null}
                   </div>
                   <button

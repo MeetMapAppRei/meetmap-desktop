@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '../lib/ThemeContext'
 import { formatEventAddressLine, getDirectionsUrl } from '../lib/eventLocation'
+import { effectiveType, eventTypeLabel } from '../lib/eventDisplay.mjs'
+import { recordEventEngagement } from '../lib/supabase'
 import { useDirectionsAppPreference } from '../lib/useDirectionsAppPreference'
 import { formatEventWhen } from '../lib/formatEventWhen'
 import { CANCELED_RED, TYPE_COLORS, themePalette } from '../lib/themePalette'
@@ -49,7 +51,7 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
   const [windowRange, setWindowRange] = useState({ start: 0, end: 14 })
 
   const EventCard = ({ event }) => {
-    const color = TYPE_COLORS[event.type] || TYPE_COLORS.meet
+    const color = TYPE_COLORS[effectiveType(event)] || TYPE_COLORS.meet
     const when = formatEventWhen(event)
     const goingCount = Number(event.going_count)
     const isSelected = selectedEvent?.id === event.id
@@ -106,7 +108,7 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
               <span style={{
                 fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700,
                 color, textTransform: 'capitalize', letterSpacing: 0.5,
-              }}>{event.type}</span>
+              }}>{eventTypeLabel(event)}</span>
               {statusMeta && (
                 <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 10, fontWeight: 700, color: statusMeta.fg, background: statusMeta.bg, borderRadius: 999, padding: '2px 7px', textTransform: 'uppercase', letterSpacing: 0.4 }}>
                   {statusMeta.label}
@@ -224,7 +226,10 @@ export default function EventPanel({ events, loading, selectedEvent, onEventClic
                   href={directionsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    recordEventEngagement(event.id, 'directions')
+                  }}
                   style={{
                     fontFamily: "'DM Sans', sans-serif",
                     fontSize: 10,

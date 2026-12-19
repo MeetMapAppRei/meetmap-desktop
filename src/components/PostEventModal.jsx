@@ -3,7 +3,11 @@ import { ACCENT, ON_ACCENT } from "../lib/themePalette";
 import { createEvent, uploadEventPhoto } from "../lib/supabase";
 import { geocodeAddress } from "../lib/geocode";
 import { buildEventLocationQuery } from "../lib/eventLocation";
-import { compressImageForUploadUnder } from "../lib/compressImageForUpload";
+import { preferUpcomingDate } from "../lib/eventSchedule";
+import {
+  compressImageForUpload,
+  compressImageForUploadUnder,
+} from "../lib/compressImageForUpload";
 
 // Vercel returns 413 when the JSON body exceeds 4.5MB. Base64 inflates ~4/3,
 // so the JPEG we send for flyer reading stays well under that.
@@ -48,32 +52,66 @@ function userMessageForFlyerScanError(message) {
   return m;
 }
 
+const RETRYABLE_EXTRACT_STATUS = new Set([502, 503, 504, 520, 524]);
+
 async function extractFlyerInfo(imageBase64, mediaType = "image/jpeg") {
-  const response = await fetch("/api/extract-flyer", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      imageBase64,
-      mediaType,
-    }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const tooLarge =
-      response.status === 413
-        ? "Flyer image is too large. Try a smaller or cropped photo."
+  const maxAttempts = 2;
+  let lastError = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    let response;
+    try {
+      response = await fetch("/api/extract-flyer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64,
+          mediaType,
+        }),
+      });
+    } catch (error) {
+      const msg = String(error?.message || "");
+      const retryable =
+        /failed to fetch|networkerror|load failed|network request failed|timed out|timeout|abort/i.test(
+          msg,
+        );
+      lastError = error;
+      if (retryable && attempt < maxAttempts - 1) continue;
+      throw error;
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const tooLarge =
+        response.status === 413
+          ? "Flyer image is too large. Try a smaller or cropped photo."
+          : "";
+      const timedOut = RETRYABLE_EXTRACT_STATUS.has(response.status)
+        ? "Flyer reading timed out. Try again."
         : "";
-    const err =
-      tooLarge ||
-      data?.error?.message ||
-      (typeof data?.error === "string" ? data.error : "") ||
-      data?.message ||
-      response.statusText ||
-      `Request failed (${response.status})`;
-    throw new Error(userMessageForFlyerScanError(err) || err);
+      const err =
+        tooLarge ||
+        data?.error?.message ||
+        (typeof data?.error === "string" ? data.error : "") ||
+        data?.message ||
+        timedOut ||
+        response.statusText ||
+        `Request failed (${response.status})`;
+      const error = new Error(userMessageForFlyerScanError(err) || err);
+      if (
+        RETRYABLE_EXTRACT_STATUS.has(response.status) &&
+        attempt < maxAttempts - 1
+      ) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+    if (!data?.extracted) throw new Error("No extracted data returned");
+    return data.extracted;
   }
-  if (!data?.extracted) throw new Error("No extracted data returned");
-  return data.extracted;
+  throw lastError || new Error("Could not read flyer. Try again.");
 }
 
 const inp = {
@@ -147,11 +185,18 @@ export default function PostEventModal({ user, onClose, onPosted }) {
     setError("");
     setFlyerSuccess(false);
     try {
-      const ready = await compressImageForUploadUnder(
-        file,
-        FLYER_EXTRACT_MAX_BYTES,
-        { maxWidth: 1400, quality: 0.72 },
-      );
+      let ready = await compressImageForUpload(file, {
+        maxWidth: 1400,
+        quality: 0.72,
+        forceOutput: true,
+      });
+      if (!ready?.size || ready.size > FLYER_EXTRACT_MAX_BYTES) {
+        ready = await compressImageForUploadUnder(
+          ready || file,
+          FLYER_EXTRACT_MAX_BYTES,
+          { maxWidth: 1200, quality: 0.66 },
+        );
+      }
       if (!ready?.size || ready.size > FLYER_EXTRACT_MAX_BYTES) {
         throw new Error(
           "That flyer is too large to read. Export it as a smaller JPEG and try again.",
@@ -178,7 +223,7 @@ export default function PostEventModal({ user, onClose, onPosted }) {
         ...prev,
         title: info.title || prev.title,
         type: normalizeEventType(info.type, prev.type),
-        date: info.date || prev.date,
+        date: preferUpcomingDate(info.date) || prev.date,
         time: info.time || prev.time,
         location: info.location || prev.location,
         address: info.address || prev.address,

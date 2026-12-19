@@ -3,6 +3,7 @@ import {
   readCachedUpcomingEvents,
   writeCachedUpcomingEvents,
 } from "./lib/upcomingEventsBootstrap";
+import { eventMatchesTypeFilter } from "./lib/eventDisplay.mjs";
 import {
   supabase,
   fetchEvents,
@@ -365,15 +366,14 @@ function AppInner() {
     };
   }, [user, notificationPermission]);
 
-  // Reload events whenever showPast or typeFilter changes
   useEffect(() => {
     loadEvents();
-  }, [showPast, typeFilter]);
+  }, [showPast]);
 
   useEffect(() => {
     let result = events;
     if (typeFilter !== "all")
-      result = result.filter((e) => e.type === typeFilter);
+      result = result.filter((e) => eventMatchesTypeFilter(e, typeFilter));
     if (search)
       result = result.filter(
         (e) =>
@@ -427,15 +427,16 @@ function AppInner() {
     [events],
   );
 
-  // Allow homepage city links to open the app with a prefilled city search.
+  // Allow landing page links and SearchAction (?city= or ?q=) to prefill search.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const cityParam = (params.get("city") || "").trim();
+    const cityParam = (params.get("city") || params.get("q") || "").trim();
     if (!cityParam) return;
     setSearch(cityParam);
     setActiveCityFilter(cityParam);
     const next = new URL(window.location.href);
     next.searchParams.delete("city");
+    next.searchParams.delete("q");
     window.history.replaceState({}, "", `${next.pathname}${next.search}`);
     window.requestAnimationFrame(() => {
       document.getElementById("explore")?.scrollIntoView({
@@ -528,12 +529,12 @@ function AppInner() {
   }, []);
 
   const loadEvents = async () => {
-    const defaultList = !showPast && typeFilter === "all" && !search;
+    const defaultList = !showPast && !search;
     const hasCache = defaultList && readCachedUpcomingEvents().length > 0;
     if (!hasCache) setLoading(true);
     try {
       const data = await fetchEvents(
-        { showPast, type: typeFilter, search },
+        { showPast, type: "all", search },
         (rows) => {
           setEvents(rows || []);
           setLoading(false);

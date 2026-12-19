@@ -539,6 +539,31 @@ export default function LandingPromo({ isLight, onExplore, onSubmit }) {
             </a>
           </div>
         </div>
+        <div
+          style={{
+            maxWidth: 1180,
+            margin: "14px auto 0",
+            paddingTop: 14,
+            borderTop: `1px solid ${t.border}`,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            flexWrap: "wrap",
+            fontFamily: sans,
+            fontSize: 12,
+            color: t.secondary,
+          }}
+        >
+          <span style={{ fontWeight: 700 }}>Browse by state:</span>
+          <a href="/car-meets/new-jersey/" style={{ color: t.secondary }}>New Jersey</a>
+          <a href="/car-meets/new-york/" style={{ color: t.secondary }}>New York</a>
+          <a href="/car-meets/pennsylvania/" style={{ color: t.secondary }}>Pennsylvania</a>
+          <a href="/car-meets/connecticut/" style={{ color: t.secondary }}>Connecticut</a>
+          <a href="/car-meets/maryland/" style={{ color: t.secondary }}>Maryland</a>
+          <a href="/car-meets/california/" style={{ color: t.secondary }}>California</a>
+          <a href="/car-meets/florida/" style={{ color: t.secondary }}>Florida</a>
+          <a href="/car-meets/texas/" style={{ color: t.secondary }}>Texas</a>
+        </div>
       </footer>
     </>
   );

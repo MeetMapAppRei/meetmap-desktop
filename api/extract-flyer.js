@@ -1,3 +1,5 @@
+import { refineExtractedEvent } from "../src/lib/eventDisplay.mjs";
+
 export const config = {
   api: {
     bodyParser: {
@@ -6,7 +8,10 @@ export const config = {
   },
 };
 
-const PROMPT = `Extract car meet event info from this flyer. Return ONLY a JSON object with these fields (no markdown, no explanation):
+function buildFlyerPrompt(now = new Date()) {
+  const today = now.toISOString().slice(0, 10);
+  const year = now.getUTCFullYear();
+  return `Extract car meet event info from this flyer. Return ONLY a JSON object with these fields (no markdown, no explanation):
 {
   "title": "event name",
   "type": "meet|car show|track day|cruise",
@@ -19,7 +24,8 @@ const PROMPT = `Extract car meet event info from this flyer. Return ONLY a JSON 
   "description": "any details about the event",
   "tags": "comma separated tags like JDM, All Makes, etc"
 }
-If a field is not found, use empty string. For date, convert to YYYY-MM-DD format using the current year ${new Date().getFullYear()} if no year is specified on the flyer. For time use 24hr format.`;
+If a field is not found, use empty string. Today is ${today}. The current year is ${year}. Last year is ${year - 1}. For date, convert to YYYY-MM-DD. If the flyer shows a month and day but no four-digit year, use the next future occurrence of that month and day, which is ${year} unless that month and day has already passed this year. Never output ${year - 1} unless the digits ${year - 1} are printed on the flyer. For time use 24hr format. Type rules: use "track day" for drag racing, eighth-mile, autocross, and open track. Use "cruise" for cruise nights and cruise-ins. Use "car show" for car shows. Use "meet" for cars and coffee and other meets. Tags are short separate phrases. Never glue the city, state, or event type into one tag.`;
+}
 
 const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-6";
 
@@ -52,6 +58,54 @@ function pickAnthropicModel() {
     process.env.ANTHROPIC_FLYER_MODEL || process.env.ANTHROPIC_MODEL,
   );
   return normalizeAnthropicModelId(fromEnv) || DEFAULT_ANTHROPIC_MODEL;
+}
+
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Flyers often omit the year. If the model stamps last year, roll to the next future occurrence. */
+export function preferUpcomingDate(iso, now = new Date()) {
+  const raw = String(iso || "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (!match) return raw;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const extracted = new Date(Date.UTC(year, month - 1, day));
+  const canonical = `${match[1]}-${match[2]}-${match[3]}`;
+  if (
+    extracted.getUTCFullYear() !== year ||
+    extracted.getUTCMonth() !== month - 1 ||
+    extracted.getUTCDate() !== day
+  ) {
+    return raw;
+  }
+  const todayUtc = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  if (extracted.getTime() >= todayUtc) return canonical;
+  const currentYear = now.getUTCFullYear();
+  if (year !== currentYear - 1) return canonical;
+  let nextYear = currentYear;
+  let nextUtc = Date.UTC(nextYear, month - 1, day);
+  if (nextUtc < todayUtc) {
+    nextYear += 1;
+    nextUtc = Date.UTC(nextYear, month - 1, day);
+  }
+  const daysAhead = (nextUtc - todayUtc) / 86400000;
+  if (daysAhead > 370) return canonical;
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  return `${nextYear}-${mm}-${dd}`;
+}
+
+function normalizeExtracted(extracted) {
+  if (!extracted || typeof extracted !== "object") return extracted;
+  return refineExtractedEvent({
+    ...extracted,
+    date: preferUpcomingDate(extracted.date),
+  });
 }
 
 function guessMediaTypeFromUrl(url) {
@@ -134,6 +188,7 @@ export default async function handler(req, res) {
           "x-api-key": apiKey,
           "anthropic-version": "2023-06-01",
         },
+        signal: AbortSignal.timeout(55000),
         body: JSON.stringify({
           model,
           max_tokens: 1000,
@@ -149,7 +204,7 @@ export default async function handler(req, res) {
                     data: String(imageBase64),
                   },
                 },
-                { type: "text", text: PROMPT },
+                { type: "text", text: buildFlyerPrompt() },
               ],
             },
           ],
@@ -171,7 +226,7 @@ export default async function handler(req, res) {
 
       const text = data.content?.[0]?.text || "";
       const clean = text.replace(/```json|```/g, "").trim();
-      const extracted = JSON.parse(clean);
+      const extracted = normalizeExtracted(JSON.parse(clean));
       return res.status(200).json({ extracted });
     }
 
@@ -309,13 +364,14 @@ export default async function handler(req, res) {
         "x-api-key": apiKey,
         "anthropic-version": "2023-06-01",
       },
+      signal: AbortSignal.timeout(55000),
       body: JSON.stringify({
         model,
         max_tokens: 1000,
         messages: [
           {
             role: "user",
-            content: [imageBlock, { type: "text", text: PROMPT }],
+            content: [imageBlock, { type: "text", text: buildFlyerPrompt() }],
           },
         ],
       }),
@@ -336,10 +392,16 @@ export default async function handler(req, res) {
 
     const text = data.content?.[0]?.text || "";
     const clean = text.replace(/```json|```/g, "").trim();
-    const extracted = JSON.parse(clean);
+    const extracted = normalizeExtracted(JSON.parse(clean));
 
     res.status(200).json({ extracted });
   } catch (e) {
+    if (e?.name === "TimeoutError" || e?.name === "AbortError") {
+      console.error("extract-flyer timeout:", e);
+      return res
+        .status(503)
+        .json({ error: "Flyer reading timed out. Try again." });
+    }
     console.error("extract-flyer error:", e);
     res.status(500).json({ error: e.message || "Failed to extract flyer" });
   }
