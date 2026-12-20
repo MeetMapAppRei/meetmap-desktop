@@ -21,6 +21,19 @@ export const config = {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function withTimeout(label, promise, ms = 6000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Checkout timed out at step: ${label}`)),
+      ms,
+    );
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -42,7 +55,12 @@ export default async function handler(req, res) {
   const jwt = auth.toLowerCase().startsWith("bearer ")
     ? auth.slice(7).trim()
     : "";
-  const user = await verifySupabaseJwt(jwt);
+  const user = await withTimeout("verify-user", verifySupabaseJwt(jwt)).catch(
+    (error) => {
+      console.error("promote-checkout verify-user failed", error?.message);
+      return null;
+    },
+  );
   if (!user?.id)
     return res.status(401).json({ error: "Sign in to promote a meet." });
 
@@ -51,14 +69,17 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "Missing meet." });
 
   try {
-    await expireFinishedPromotions(supabase);
-    const { data: event, error } = await supabase
-      .from("events")
-      .select(
-        "id, user_id, title, date, featured, featured_from, featured_until, moderation_status",
-      )
-      .eq("id", eventId)
-      .maybeSingle();
+    await withTimeout("expire-promotions", expireFinishedPromotions(supabase));
+    const { data: event, error } = await withTimeout(
+      "load-event",
+      supabase
+        .from("events")
+        .select(
+          "id, user_id, title, date, featured, featured_from, featured_until, moderation_status",
+        )
+        .eq("id", eventId)
+        .maybeSingle(),
+    );
     if (error) throw error;
     if (!event) return res.status(404).json({ error: "Meet not found." });
     if (String(event.user_id) !== String(user.id)) {
@@ -74,50 +95,57 @@ export default async function handler(req, res) {
     if (!eligibility.ok)
       return res.status(400).json({ error: eligibility.reason });
 
-    const { data: promotion, error: promoError } = await supabase
-      .from("event_promotions")
-      .insert({
-        event_id: event.id,
-        user_id: user.id,
-        amount_cents: PROMOTION_PRICE_CENTS,
-        status: "pending",
-        featured_from: eligibility.window.featured_from,
-        featured_until: eligibility.window.featured_until,
-      })
-      .select("id")
-      .single();
+    const { data: promotion, error: promoError } = await withTimeout(
+      "insert-promotion",
+      supabase
+        .from("event_promotions")
+        .insert({
+          event_id: event.id,
+          user_id: user.id,
+          amount_cents: PROMOTION_PRICE_CENTS,
+          status: "pending",
+          featured_from: eligibility.window.featured_from,
+          featured_until: eligibility.window.featured_until,
+        })
+        .select("id")
+        .single(),
+    );
     if (promoError) throw promoError;
 
     const origin = resolveReturnOrigin(
       req.body?.returnOrigin || req.headers.origin,
     );
-    const session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      success_url: `${origin}/?event=${encodeURIComponent(event.id)}&promoted=success`,
-      cancel_url: `${origin}/?event=${encodeURIComponent(event.id)}&promoted=cancel`,
-      client_reference_id: promotion.id,
-      customer_email: user.email || undefined,
-      metadata: {
-        event_id: event.id,
-        user_id: user.id,
-        promotion_id: promotion.id,
-      },
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: "usd",
-            unit_amount: PROMOTION_PRICE_CENTS,
-            product_data: {
-              name: `Promote ${event.title || "meet"}`,
-              description:
-                "Promoted pin and top placement through the meet date.",
+    const session = await withTimeout(
+      "stripe-session",
+      stripe.checkout.sessions.create({
+        mode: "payment",
+        success_url: `${origin}/?event=${encodeURIComponent(event.id)}&promoted=success`,
+        cancel_url: `${origin}/?event=${encodeURIComponent(event.id)}&promoted=cancel`,
+        client_reference_id: promotion.id,
+        customer_email: user.email || undefined,
+        metadata: {
+          event_id: event.id,
+          user_id: user.id,
+          promotion_id: promotion.id,
+        },
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "usd",
+              unit_amount: PROMOTION_PRICE_CENTS,
+              product_data: {
+                name: `Promote ${event.title || "meet"}`,
+                description:
+                  "Promoted pin and top placement through the meet date.",
+              },
             },
           },
-        },
-      ],
-      integration_identifier: `meetmap_promote_${randomIntegrationSuffix()}`,
-    });
+        ],
+        integration_identifier: `meetmap_promote_${randomIntegrationSuffix()}`,
+      }),
+      10000,
+    );
 
     await supabase
       .from("event_promotions")
@@ -126,6 +154,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ url: session.url });
   } catch (error) {
+    console.error("promote-checkout failed", error?.message, error?.type);
     return res
       .status(500)
       .json({ error: error.message || "Could not start checkout." });

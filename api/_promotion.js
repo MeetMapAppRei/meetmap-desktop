@@ -16,7 +16,11 @@ const ALLOWED_ORIGINS = new Set([
 export function getStripe() {
   const key = String(process.env.STRIPE_SECRET_KEY || "").trim();
   if (!key) return null;
-  return new Stripe(key, { apiVersion: "2026-12-16.endive" });
+  return new Stripe(key, {
+    apiVersion: "2026-12-16.endive",
+    timeout: 8000,
+    maxNetworkRetries: 0,
+  });
 }
 
 export function getServiceSupabase() {
@@ -43,6 +47,7 @@ export async function verifySupabaseJwt(jwt) {
       Authorization: `Bearer ${jwt}`,
       apikey: anon,
     },
+    signal: AbortSignal.timeout(6000),
   });
   if (!res.ok) return null;
   return res.json();
