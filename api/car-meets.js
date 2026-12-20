@@ -93,7 +93,7 @@ async function fetchUpcomingEvents() {
   const { data, error } = await supabase
     .from("events")
     .select(
-      "id, title, type, date, time, location, city, address, host, tags, photo_url, featured, featured_from, featured_until, moderation_status, lat, lng",
+      "id, title, type, date, time, location, city, address, host, description, tags, photo_url, featured, featured_from, featured_until, moderation_status, lat, lng",
     )
     .gte("date", floorDate)
     .order("date", { ascending: true })
@@ -148,34 +148,163 @@ function renderEventCard(event) {
     </article>`;
 }
 
+function eventPageUrl(event) {
+  return `${SITE_ORIGIN}/?event=${encodeURIComponent(event.id)}`;
+}
+
+function parseClock(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const ampm = s.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b/i);
+  if (ampm) {
+    let hour = Number(ampm[1]);
+    const minute = ampm[2] || "00";
+    const period = ampm[3].toLowerCase();
+    if (!Number.isFinite(hour) || hour < 1 || hour > 12) return "";
+    if (period === "pm" && hour < 12) hour += 12;
+    if (period === "am" && hour === 12) hour = 0;
+    return `${String(hour).padStart(2, "0")}:${minute}`;
+  }
+  const match = s.match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return "";
+  const hour = Number(match[1]);
+  if (!Number.isFinite(hour) || hour > 23) return "";
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
+}
+
+function schemaDateTime(dateIso, timeRaw) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateIso || ""))) return undefined;
+  const clock = parseClock(timeRaw);
+  return clock ? `${dateIso}T${clock}:00` : dateIso;
+}
+
+function eventDescription(event) {
+  const stored = String(event.description || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (stored) return stored.slice(0, 5000);
+  const label = eventTypeLabel(event).toLowerCase();
+  const host = String(event.host || "").trim();
+  const place = [event.location, event.city].filter(Boolean).join(", ");
+  return [
+    `${event.title || "Car meet"} is an upcoming ${label}`,
+    host ? `hosted by ${host}` : "",
+    place ? `in ${place}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .concat(".");
+}
+
+function postalAddress(event) {
+  const street = String(event.address || "").trim();
+  const cityRaw = String(event.city || "").trim();
+  const region =
+    extractStateAbbrFromCity(cityRaw) ||
+    extractStateAbbrFromCity(street) ||
+    extractStateAbbrFromCity(event.location || "");
+  let locality = cityRaw;
+  if (region && locality) {
+    locality = locality
+      .replace(new RegExp(`,\\s*${region}\\b.*$`, "i"), "")
+      .replace(new RegExp(`\\s+${region}$`, "i"), "")
+      .trim();
+  }
+  const address = { "@type": "PostalAddress", addressCountry: "US" };
+  if (street) address.streetAddress = street;
+  else if (cityRaw) address.streetAddress = cityRaw;
+  if (locality) address.addressLocality = locality;
+  if (region) address.addressRegion = region;
+  return address;
+}
+
+function offerPrice(event) {
+  const text = `${event.title || ""} ${event.description || ""}`;
+  if (
+    /\bspectators?\s+free\b|\bfree\s+to\s+the\s+public\b|\bfree\s+(?:entry|admission|to\s+attend)\b|\badmission\s+(?:is\s+)?free\b|\bno\s+(?:charge|admission|fee|cost)\b|\bfree\s+event\b/i.test(
+      text,
+    )
+  ) {
+    return 0;
+  }
+  const amounts = [...text.matchAll(/\$\s*(\d+(?:\.\d{1,2})?)/g)]
+    .map((match) => Number(match[1]))
+    .filter((amount) => Number.isFinite(amount));
+  if (amounts.length) return Math.min(...amounts);
+  return null;
+}
+
+function parseEndClockFromText(text) {
+  const s = String(text || "");
+  const withPeriod = s.match(
+    /(\d{1,2}(?::\d{2})?\s*[ap]m)\s*(?:-|–|—|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]m)/i,
+  );
+  if (withPeriod) return parseClock(withPeriod[2]);
+  const mixed = s.match(
+    /(\d{1,2}(?::\d{2})?)\s*(?:-|–|—|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]m)/i,
+  );
+  if (mixed) return parseClock(mixed[2]);
+  return "";
+}
+
+function buildEventJsonLd(event) {
+  const url = eventPageUrl(event);
+  const startDate = schemaDateTime(event.date, event.time);
+  const host = String(event.host || "").trim();
+  const organizerName =
+    host || String(event.location || event.title || "Event organizer").trim();
+  const performerName = host || String(event.title || "Car meet").trim();
+  const price = offerPrice(event);
+  const item = {
+    "@type": "Event",
+    name: event.title || "Car Meet",
+    description: eventDescription(event),
+    url,
+    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+    eventStatus: "https://schema.org/EventScheduled",
+    location: {
+      "@type": "Place",
+      name: event.location || event.city || "Local Venue",
+      address: postalAddress(event),
+    },
+    organizer: {
+      "@type": "Organization",
+      name: organizerName,
+      url,
+    },
+    performer: {
+      "@type": "PerformingGroup",
+      name: performerName,
+    },
+    offers: {
+      "@type": "Offer",
+      url,
+      availability: "https://schema.org/InStock",
+      priceCurrency: "USD",
+      ...(price == null ? {} : { price }),
+    },
+  };
+  if (startDate) {
+    item.startDate = startDate;
+    const endClock = parseEndClockFromText(
+      `${event.title || ""} ${event.description || ""}`,
+    );
+    const startClock = parseClock(event.time);
+    item.endDate =
+      endClock && event.date && (!startClock || endClock > startClock)
+        ? `${event.date}T${endClock}:00`
+        : event.date || startDate;
+  }
+  if (event.photo_url) item.image = [event.photo_url];
+  return item;
+}
+
 function buildJsonLd({ canonicalUrl, heading, events }) {
-  const items = events.slice(0, 50).map((event, index) => {
-    const startDate =
-      event.date && /^\d{2}:\d{2}/.test(String(event.time || ""))
-        ? `${event.date}T${String(event.time).slice(0, 5)}:00`
-        : event.date || undefined;
-    const item = {
-      "@type": "Event",
-      name: event.title || "Car Meet",
-      url: `${SITE_ORIGIN}/?event=${encodeURIComponent(event.id)}`,
-      eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
-      eventStatus: "https://schema.org/EventScheduled",
-      location: {
-        "@type": "Place",
-        name: event.location || event.city || "Local Venue",
-        address: event.address || event.city || "",
-      },
-    };
-    if (startDate) item.startDate = startDate;
-    if (event.photo_url) item.image = [event.photo_url];
-    if (event.host)
-      item.organizer = { "@type": "Organization", name: event.host };
-    return {
-      "@type": "ListItem",
-      position: index + 1,
-      item,
-    };
-  });
+  const items = events.slice(0, 50).map((event, index) => ({
+    "@type": "ListItem",
+    position: index + 1,
+    item: buildEventJsonLd(event),
+  }));
 
   return JSON.stringify({
     "@context": "https://schema.org",
