@@ -21,6 +21,10 @@
     "api/car-meets.js": {
       "maxDuration": 15
     },
+    "api/event-page.js": {
+      "maxDuration": 15,
+      "includeFiles": "dist/index.html"
+    },
     "api/promote-checkout.js": {
       "maxDuration": 15
     },

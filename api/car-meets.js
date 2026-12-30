@@ -1,5 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
-import { displayTags, eventTypeLabel } from "../src/lib/eventDisplay.mjs";
 import {
   isEventPromoted,
   todayKeyPacific,
@@ -15,288 +13,34 @@ import {
   extractStateAbbrFromCity,
   placeLandingPath,
 } from "./_geoDirectory.js";
+import { fetchUpcomingEvents as loadUpcomingEvents } from "./_events.js";
+import { SITE_ORIGIN, buildEventJsonLd, serializeJsonLd } from "./_eventSchema.js";
+import {
+  PAGE_STYLES,
+  ROBOTS_INDEX,
+  ROBOTS_NOINDEX,
+  buildRelatedLinks,
+  esc,
+  rejectMethod,
+  renderEventCard,
+  sendHtml,
+  sendUnavailable,
+} from "./_seoHtml.js";
 
-const SITE_ORIGIN = "https://www.findcarmeets.com";
 const APP_STORE_URL =
   "https://apps.apple.com/us/app/meet-map-car-meets/id6775626296";
 const PLAY_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.meetmap.app";
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-function esc(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function formatTime12(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  if (/[a-z]/i.test(s) && /am|pm/i.test(s))
-    return s.toUpperCase().replace(/\s+/g, " ");
-  const m = s.match(/^(\d{1,2}):(\d{2})/);
-  if (!m) return s;
-  const h = Number(m[1]);
-  if (!Number.isFinite(h)) return s;
-  const period = h >= 12 ? "PM" : "AM";
-  const h12 = ((h + 11) % 12) + 1;
-  return `${h12}:${m[2]} ${period}`;
-}
-
-function formatDateLine(dateIso, timeRaw) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateIso || "")))
-    return formatTime12(timeRaw);
-  const dt = new Date(`${dateIso}T12:00:00Z`);
-  if (!Number.isFinite(dt.getTime())) return String(dateIso);
-  const day = `${WEEKDAYS[dt.getUTCDay()]}, ${MONTHS[dt.getUTCMonth()]} ${dt.getUTCDate()}, ${dt.getUTCFullYear()}`;
-  const t = formatTime12(timeRaw);
-  return t ? `${day} · ${t}` : day;
-}
-
-function pacificToday() {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Los_Angeles",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
+const CACHE = "public, s-maxage=1800, stale-while-revalidate=86400";
 
 async function fetchUpcomingEvents() {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key) return [];
-
-  const supabase = createClient(url, key, { auth: { persistSession: false } });
-  // Pacific calendar date keeps west-coast events through their local day, then drops yesterday.
-  const floorDate = pacificToday();
-
-  const { data, error } = await supabase
-    .from("events")
-    .select(
-      "id, title, type, date, time, location, city, address, host, description, tags, photo_url, featured, featured_from, featured_until, moderation_status, lat, lng",
-    )
-    .gte("date", floorDate)
-    .order("date", { ascending: true })
-    .order("id", { ascending: true })
-    .limit(2000);
-
-  if (error) {
-    console.error("[car-meets] supabase error:", error);
-    return [];
-  }
-
   const today = todayKeyPacific();
-  return (data || [])
-    .filter(
-      (row) => !row.moderation_status || row.moderation_status === "active",
-    )
-    .sort(
-      (a, b) =>
-        Number(isEventPromoted(b, today)) - Number(isEventPromoted(a, today)),
-    );
-}
-
-function renderEventCard(event) {
-  const label = eventTypeLabel(event);
-  const when = formatDateLine(event.date, event.time);
-  const venue = [event.location, event.address, event.city]
-    .filter(Boolean)
-    .join(" · ");
-  const tags = displayTags(event.tags, 4);
-  const href = `${SITE_ORIGIN}/?event=${encodeURIComponent(event.id)}`;
-  const lat = Number(event.lat);
-  const lng = Number(event.lng);
-  const geo =
-    Number.isFinite(lat) && Number.isFinite(lng)
-      ? ` data-lat="${lat}" data-lng="${lng}"`
-      : "";
-
-  return `
-    <article class="card"${geo}>
-      <div class="card-top">
-        <span class="pill">${esc(label)}</span>
-        ${isEventPromoted(event, todayKeyPacific()) ? '<span class="pill pill-promo">Promoted</span>' : ""}
-        <time datetime="${esc(event.date || "")}">${esc(when)}</time>
-      </div>
-      <h3><a href="${href}">${esc(event.title || "Car Meet")}</a></h3>
-      ${venue ? `<p class="venue">${esc(venue)}</p>` : ""}
-      ${event.host ? `<p class="host">Hosted by ${esc(event.host)}</p>` : ""}
-      <div class="card-bottom">
-        <div class="tags">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
-        <a class="cta-link" href="${href}">Map &amp; Directions →</a>
-      </div>
-    </article>`;
-}
-
-function eventPageUrl(event) {
-  return `${SITE_ORIGIN}/?event=${encodeURIComponent(event.id)}`;
-}
-
-function parseClock(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  const ampm = s.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b/i);
-  if (ampm) {
-    let hour = Number(ampm[1]);
-    const minute = ampm[2] || "00";
-    const period = ampm[3].toLowerCase();
-    if (!Number.isFinite(hour) || hour < 1 || hour > 12) return "";
-    if (period === "pm" && hour < 12) hour += 12;
-    if (period === "am" && hour === 12) hour = 0;
-    return `${String(hour).padStart(2, "0")}:${minute}`;
-  }
-  const match = s.match(/^(\d{1,2}):(\d{2})/);
-  if (!match) return "";
-  const hour = Number(match[1]);
-  if (!Number.isFinite(hour) || hour > 23) return "";
-  return `${String(hour).padStart(2, "0")}:${match[2]}`;
-}
-
-function schemaDateTime(dateIso, timeRaw) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateIso || ""))) return undefined;
-  const clock = parseClock(timeRaw);
-  return clock ? `${dateIso}T${clock}:00` : dateIso;
-}
-
-function eventDescription(event) {
-  const stored = String(event.description || "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (stored) return stored.slice(0, 5000);
-  const label = eventTypeLabel(event).toLowerCase();
-  const host = String(event.host || "").trim();
-  const place = [event.location, event.city].filter(Boolean).join(", ");
-  return [
-    `${event.title || "Car meet"} is an upcoming ${label}`,
-    host ? `hosted by ${host}` : "",
-    place ? `in ${place}` : "",
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .concat(".");
-}
-
-function postalAddress(event) {
-  const street = String(event.address || "").trim();
-  const cityRaw = String(event.city || "").trim();
-  const region =
-    extractStateAbbrFromCity(cityRaw) ||
-    extractStateAbbrFromCity(street) ||
-    extractStateAbbrFromCity(event.location || "");
-  let locality = cityRaw;
-  if (region && locality) {
-    locality = locality
-      .replace(new RegExp(`,\\s*${region}\\b.*$`, "i"), "")
-      .replace(new RegExp(`\\s+${region}$`, "i"), "")
-      .trim();
-  }
-  const address = { "@type": "PostalAddress", addressCountry: "US" };
-  if (street) address.streetAddress = street;
-  else if (cityRaw) address.streetAddress = cityRaw;
-  if (locality) address.addressLocality = locality;
-  if (region) address.addressRegion = region;
-  return address;
-}
-
-function offerPrice(event) {
-  const text = `${event.title || ""} ${event.description || ""}`;
-  if (
-    /\bspectators?\s+free\b|\bfree\s+to\s+the\s+public\b|\bfree\s+(?:entry|admission|to\s+attend)\b|\badmission\s+(?:is\s+)?free\b|\bno\s+(?:charge|admission|fee|cost)\b|\bfree\s+event\b/i.test(
-      text,
-    )
-  ) {
-    return 0;
-  }
-  const amounts = [...text.matchAll(/\$\s*(\d+(?:\.\d{1,2})?)/g)]
-    .map((match) => Number(match[1]))
-    .filter((amount) => Number.isFinite(amount));
-  if (amounts.length) return Math.min(...amounts);
-  return null;
-}
-
-function parseEndClockFromText(text) {
-  const s = String(text || "");
-  const withPeriod = s.match(
-    /(\d{1,2}(?::\d{2})?\s*[ap]m)\s*(?:-|–|—|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]m)/i,
+  const events = await loadUpcomingEvents(today);
+  return events.sort(
+    (a, b) =>
+      Number(isEventPromoted(b, today)) - Number(isEventPromoted(a, today)),
   );
-  if (withPeriod) return parseClock(withPeriod[2]);
-  const mixed = s.match(
-    /(\d{1,2}(?::\d{2})?)\s*(?:-|–|—|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]m)/i,
-  );
-  if (mixed) return parseClock(mixed[2]);
-  return "";
-}
-
-function buildEventJsonLd(event) {
-  const url = eventPageUrl(event);
-  const startDate = schemaDateTime(event.date, event.time);
-  const host = String(event.host || "").trim();
-  const organizerName =
-    host || String(event.location || event.title || "Event organizer").trim();
-  const performerName = host || String(event.title || "Car meet").trim();
-  const price = offerPrice(event);
-  const item = {
-    "@type": "Event",
-    name: event.title || "Car Meet",
-    description: eventDescription(event),
-    url,
-    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
-    eventStatus: "https://schema.org/EventScheduled",
-    location: {
-      "@type": "Place",
-      name: event.location || event.city || "Local Venue",
-      address: postalAddress(event),
-    },
-    organizer: {
-      "@type": "Organization",
-      name: organizerName,
-      url,
-    },
-    performer: {
-      "@type": "PerformingGroup",
-      name: performerName,
-    },
-    offers: {
-      "@type": "Offer",
-      url,
-      availability: "https://schema.org/InStock",
-      priceCurrency: "USD",
-      ...(price == null ? {} : { price }),
-    },
-  };
-  if (startDate) {
-    item.startDate = startDate;
-    const endClock = parseEndClockFromText(
-      `${event.title || ""} ${event.description || ""}`,
-    );
-    const startClock = parseClock(event.time);
-    item.endDate =
-      endClock && event.date && (!startClock || endClock > startClock)
-        ? `${event.date}T${endClock}:00`
-        : event.date || startDate;
-  }
-  if (event.photo_url) item.image = [event.photo_url];
-  return item;
 }
 
 function buildJsonLd({ canonicalUrl, heading, events }) {
@@ -306,7 +50,7 @@ function buildJsonLd({ canonicalUrl, heading, events }) {
     item: buildEventJsonLd(event),
   }));
 
-  return JSON.stringify({
+  return serializeJsonLd({
     "@context": "https://schema.org",
     "@type": "CollectionPage",
     name: heading,
@@ -316,7 +60,7 @@ function buildJsonLd({ canonicalUrl, heading, events }) {
       numberOfItems: items.length,
       itemListElement: items,
     },
-  }).replace(/</g, "\\u003c");
+  });
 }
 
 function renderHtml({
@@ -333,11 +77,13 @@ function renderHtml({
   relatedLinks,
   statusCode = 200,
 }) {
-  const jsonLd = buildJsonLd({
-    canonicalUrl,
-    heading,
-    events: events.length ? events : nearbyEvents,
-  });
+  const indexable = statusCode === 200 && events.length > 0;
+  const jsonLd = indexable
+    ? `<script type="application/ld+json">${buildJsonLd({ canonicalUrl, heading, events })}</script>`
+    : "";
+  const canonical = canonicalUrl
+    ? `<link rel="canonical" href="${esc(canonicalUrl)}" />`
+    : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -346,55 +92,19 @@ function renderHtml({
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}" />
-  <meta name="robots" content="${statusCode === 200 ? "index,follow,max-image-preview:large" : "noindex,follow"}" />
-  <link rel="canonical" href="${esc(canonicalUrl)}" />
+  <meta name="robots" content="${indexable ? ROBOTS_INDEX : ROBOTS_NOINDEX}" />
+  ${canonical}
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Meet Map" />
   <meta property="og:title" content="${esc(title)}" />
   <meta property="og:description" content="${esc(description)}" />
-  <meta property="og:url" content="${esc(canonicalUrl)}" />
+  ${canonicalUrl ? `<meta property="og:url" content="${esc(canonicalUrl)}" />` : ""}
   <meta property="og:image" content="${SITE_ORIGIN}/og-image.svg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${esc(title)}" />
   <meta name="twitter:description" content="${esc(description)}" />
-  <script type="application/ld+json">${jsonLd}</script>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    body { margin: 0; background: #0B1220; color: #F4F7FB; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
-    a { color: #FF7B9C; text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    header { border-bottom: 1px solid #1E293B; background: #0F172A; }
-    .nav { max-width: 980px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .brand { font-weight: 800; font-size: 16px; color: #F4F7FB; letter-spacing: -0.02em; }
-    .brand span { color: #E23B62; }
-    .nav-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    .btn { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; border: 1px solid #334155; color: #F4F7FB; }
-    .btn-primary { background: #E23B62; border-color: #E23B62; color: #FFFFFF; }
-    main { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
-    .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #FF7B9C; margin: 0 0 8px; }
-    h1 { font-size: clamp(28px, 4vw, 38px); line-height: 1.15; letter-spacing: -0.03em; margin: 0 0 10px; }
-    .lead { color: #94A3B8; font-size: 16px; max-width: 700px; margin: 0 0 18px; }
-    .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
-    .chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 24px; }
-    .chip { font-size: 12px; font-weight: 600; color: #CBD5E1; background: #131C2E; border: 1px solid #243047; border-radius: 999px; padding: 5px 11px; }
-    .section-title { font-size: 19px; margin: 28px 0 14px; letter-spacing: -0.02em; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
-    .card { background: #111827; border: 1px solid #1F2937; border-radius: 14px; padding: 15px 16px; display: flex; flex-direction: column; gap: 6px; }
-    .card-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #94A3B8; }
-    .pill { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #FF8DA8; background: rgba(226, 59, 98, 0.16); padding: 2px 8px; border-radius: 999px; }
-    .pill-promo { color: #FDE68A; background: rgba(245, 158, 11, 0.18); }
-    .card h3 { margin: 2px 0 0; font-size: 17px; line-height: 1.3; }
-    .card h3 a { color: #F8FAFC; }
-    .venue { margin: 0; font-size: 13px; color: #CBD5E1; }
-    .host { margin: 0; font-size: 12px; color: #94A3B8; }
-    .card-bottom { margin-top: auto; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .tags { display: flex; gap: 6px; flex-wrap: wrap; }
-    .tag { font-size: 11px; color: #94A3B8; background: #1E293B; padding: 2px 8px; border-radius: 999px; }
-    .cta-link { font-size: 12px; font-weight: 700; white-space: nowrap; }
-    .empty { background: #111827; border: 1px solid #1F2937; border-radius: 14px; padding: 20px; color: #CBD5E1; }
-    footer { border-top: 1px solid #1E293B; margin-top: 44px; padding-top: 22px; font-size: 13px; color: #94A3B8; }
-    .links { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 16px; }
-  </style>
+  ${jsonLd}
+  <style>${PAGE_STYLES}</style>
 </head>
 <body>
   <header>
@@ -471,24 +181,6 @@ function summarizeCities(events) {
     .slice(0, 14);
 }
 
-function buildRelatedLinks(currentUrl) {
-  const links = [
-    [`${SITE_ORIGIN}/find-car-meets-near-me/`, "Car Meets Near Me"],
-    ...CORE_STATE_SLUGS.map((slug) => {
-      const st = STATE_BY_SLUG.get(slug);
-      return [`${SITE_ORIGIN}/car-meets/${slug}/`, `${st.name} Car Meets`];
-    }),
-  ];
-  links.push(
-    [`${SITE_ORIGIN}/car-meets-in-new-york/`, "New York City"],
-    [`${SITE_ORIGIN}/car-meets-in-philadelphia/`, "Philadelphia"],
-    [`${SITE_ORIGIN}/car-meets-in-los-angeles/`, "Los Angeles"],
-    [`${SITE_ORIGIN}/car-meets-in-miami/`, "Miami"],
-    [`${SITE_ORIGIN}/car-meets-in-dallas/`, "Dallas"],
-  );
-  return links.filter(([href]) => href !== currentUrl);
-}
-
 function statesWithUpcomingMeets(events) {
   const slugs = new Set(CORE_STATE_SLUGS);
   for (const event of events) {
@@ -523,7 +215,7 @@ function renderNearMeHtml(events) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}" />
-  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <meta name="robots" content="${events.length ? ROBOTS_INDEX : ROBOTS_NOINDEX}" />
   <link rel="canonical" href="${esc(canonicalUrl)}" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Meet Map" />
@@ -534,7 +226,7 @@ function renderNearMeHtml(events) {
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${esc(title)}" />
   <meta name="twitter:description" content="${esc(description)}" />
-  <script type="application/ld+json">${jsonLd}</script>
+  ${events.length ? `<script type="application/ld+json">${jsonLd}</script>` : ""}
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; background: #0B1220; color: #F4F7FB; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
@@ -692,21 +384,19 @@ function renderNearMeHtml(events) {
 
 async function renderNearMePage(req, res) {
   const events = await fetchUpcomingEvents();
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader(
-    "Cache-Control",
-    "public, s-maxage=1800, stale-while-revalidate=86400",
-  );
-  return res.status(200).end(renderNearMeHtml(events));
+  return sendHtml(req, res, 200, renderNearMeHtml(events), CACHE);
 }
 
 export default async function handler(req, res) {
-  if (req.method !== "GET") {
-    res.statusCode = 405;
-    res.setHeader("Content-Type", "text/plain; charset=utf-8");
-    return res.end("Method not allowed");
+  if (rejectMethod(req, res)) return;
+  try {
+    return await route(req, res);
+  } catch (error) {
+    return sendUnavailable(req, res, error, "car-meets");
   }
+}
 
+async function route(req, res) {
   if (String(req.query?.near || "") === "1") {
     return renderNearMePage(req, res);
   }
@@ -736,16 +426,14 @@ export default async function handler(req, res) {
     ? CITY_BY_SLUG.get(rawSlug)
     : CITY_BY_SLUG.get(rawSlug);
 
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
 
   if (!stateMeta && !cityMeta) {
-    res.setHeader("Cache-Control", "public, s-maxage=300");
     const html = renderHtml({
-      title: "Car Meets Directory | FindCarMeets & Meet Map",
+      title: "Location not found | FindCarMeets & Meet Map",
       description:
         "Browse upcoming local car meets, cars and coffee, car shows, cruises, and track days across the U.S.",
-      canonicalUrl: `${SITE_ORIGIN}/`,
-      heading: "Browse Car Meets Across the U.S.",
+      canonicalUrl: "",
+      heading: "Location Not Found",
       lead: "That location page was not found. Pick a state below or open the interactive map.",
       mapSearchUrl: `${SITE_ORIGIN}/`,
       events: [],
@@ -755,14 +443,10 @@ export default async function handler(req, res) {
       relatedLinks: buildRelatedLinks(""),
       statusCode: 404,
     });
-    return res.status(404).end(html);
+    return sendHtml(req, res, 404, html, "public, s-maxage=300");
   }
 
   const allUpcoming = await fetchUpcomingEvents();
-  res.setHeader(
-    "Cache-Control",
-    "public, s-maxage=1800, stale-while-revalidate=86400",
-  );
 
   if (stateMeta) {
     const events = allUpcoming.filter((e) => eventMatchesState(e, stateMeta));
@@ -783,7 +467,7 @@ export default async function handler(req, res) {
       cityCounts: summarizeCities(events),
       relatedLinks: buildRelatedLinks(canonicalUrl),
     });
-    return res.status(200).end(html);
+    return sendHtml(req, res, 200, html, CACHE);
   }
 
   const parentState = STATE_BY_ABBR.get(cityMeta.stateAbbr);
@@ -825,5 +509,5 @@ export default async function handler(req, res) {
       ...buildRelatedLinks(canonicalUrl),
     ],
   });
-  return res.status(200).end(html);
+  return sendHtml(req, res, 200, html, CACHE);
 }

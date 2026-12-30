@@ -1,13 +1,13 @@
-import { createClient } from "@supabase/supabase-js";
 import {
   CITY_PAGES,
   CORE_STATE_SLUGS,
-  STATE_BY_ABBR,
+  US_STATES,
   eventMatchesCity,
-  extractStateAbbrFromCity,
+  eventMatchesState,
 } from "./_geoDirectory.js";
-
-const SITE_ORIGIN = "https://www.findcarmeets.com";
+import { fetchUpcomingEvents } from "./_events.js";
+import { SITE_ORIGIN, eventPageUrl } from "./_eventSchema.js";
+import { rejectMethod } from "./_seoHtml.js";
 
 function xmlEscape(s) {
   return String(s || "")
@@ -28,73 +28,38 @@ function buildUrlEntry({ loc, changefreq, priority, lastmod }) {
   return `  <url>\n    ${bits.join("\n    ")}\n  </url>`;
 }
 
-async function fetchUpcomingMeta() {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key)
-    return { stateLastmods: new Map(), cityLastmods: new Map() };
+function createdDay(event) {
+  return event?.created_at ? String(event.created_at).slice(0, 10) : "";
+}
 
-  const supabase = createClient(url, key, { auth: { persistSession: false } });
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Los_Angeles",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-
-  const { data, error } = await supabase
-    .from("events")
-    .select("city, address, location, created_at, date, moderation_status")
-    .gte("date", today)
-    .order("date", { ascending: true })
-    .limit(5000);
-
-  if (error) {
-    console.error("[sitemap] supabase error:", error);
-    return { stateLastmods: new Map(), cityLastmods: new Map() };
-  }
-
-  const stateLastmods = new Map();
-  const cityLastmods = new Map();
-
-  for (const row of data || []) {
-    if (row.moderation_status && row.moderation_status !== "active") continue;
-    const day = row?.created_at ? String(row.created_at).slice(0, 10) : "";
-
-    const abbr = extractStateAbbrFromCity(row?.city || row?.address || "");
-    const st = abbr ? STATE_BY_ABBR.get(abbr) : null;
-    if (st) {
-      const prev = stateLastmods.get(st.slug);
-      if (!prev || (day && day > prev)) stateLastmods.set(st.slug, day);
-    }
-
-    for (const cityMeta of CITY_PAGES) {
-      if (!eventMatchesCity(row, cityMeta)) continue;
-      const prev = cityLastmods.get(cityMeta.slug);
-      if (!prev || (day && day > prev)) cityLastmods.set(cityMeta.slug, day);
-    }
-  }
-
-  return { stateLastmods, cityLastmods };
+function latestDay(events, fallback) {
+  return events.reduce((max, e) => (createdDay(e) > max ? createdDay(e) : max), "") || fallback;
 }
 
 export default async function handler(req, res) {
-  if (req.method !== "GET") {
-    res.statusCode = 405;
+  if (rejectMethod(req, res)) return;
+
+  let events;
+  try {
+    // Only upcoming events: each one drops out once its date has passed.
+    events = await fetchUpcomingEvents();
+  } catch (error) {
+    console.error("[sitemap] event data unavailable:", error?.message || error);
+    res.statusCode = 503;
+    res.setHeader("Retry-After", "300");
+    res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
-    return res.end("Method not allowed");
+    return res.end("Sitemap temporarily unavailable");
   }
 
+  res.statusCode = 200;
   res.setHeader("Content-Type", "application/xml; charset=utf-8");
   res.setHeader(
     "Cache-Control",
-    "public, s-maxage=3600, stale-while-revalidate=86400",
+    "public, s-maxage=3600, stale-while-revalidate=3600",
   );
 
   const now = new Date().toISOString().slice(0, 10);
-  const { stateLastmods, cityLastmods } = await fetchUpcomingMeta();
-
   const urls = [
     buildUrlEntry({
       loc: `${SITE_ORIGIN}/`,
@@ -102,33 +67,51 @@ export default async function handler(req, res) {
       priority: "1.0",
       lastmod: now,
     }),
-    buildUrlEntry({
-      loc: `${SITE_ORIGIN}/find-car-meets-near-me/`,
-      changefreq: "daily",
-      priority: "0.95",
-      lastmod: now,
-    }),
   ];
-
-  const stateSlugs = new Set([...CORE_STATE_SLUGS, ...stateLastmods.keys()]);
-  for (const slug of [...stateSlugs].sort()) {
+  if (events.length) {
     urls.push(
       buildUrlEntry({
-        loc: `${SITE_ORIGIN}/car-meets/${slug}/`,
+        loc: `${SITE_ORIGIN}/find-car-meets-near-me/`,
         changefreq: "daily",
-        priority: CORE_STATE_SLUGS.includes(slug) ? "0.95" : "0.85",
-        lastmod: stateLastmods.get(slug) || now,
+        priority: "0.95",
+        lastmod: now,
+      }),
+    );
+  }
+
+  for (const state of US_STATES) {
+    const matches = events.filter((e) => eventMatchesState(e, state));
+    if (!matches.length) continue;
+    urls.push(
+      buildUrlEntry({
+        loc: `${SITE_ORIGIN}/car-meets/${state.slug}/`,
+        changefreq: "daily",
+        priority: CORE_STATE_SLUGS.includes(state.slug) ? "0.95" : "0.85",
+        lastmod: latestDay(matches, now),
       }),
     );
   }
 
   for (const cityMeta of CITY_PAGES) {
+    const matches = events.filter((e) => eventMatchesCity(e, cityMeta));
+    if (!matches.length) continue;
     urls.push(
       buildUrlEntry({
         loc: `${SITE_ORIGIN}/car-meets-in-${cityMeta.slug}/`,
         changefreq: "daily",
         priority: "0.8",
-        lastmod: cityLastmods.get(cityMeta.slug) || now,
+        lastmod: latestDay(matches, now),
+      }),
+    );
+  }
+
+  for (const event of events) {
+    urls.push(
+      buildUrlEntry({
+        loc: eventPageUrl(event),
+        changefreq: "weekly",
+        priority: "0.6",
+        lastmod: createdDay(event),
       }),
     );
   }
@@ -136,5 +119,5 @@ export default async function handler(req, res) {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join(
     "\n",
   )}\n</urlset>\n`;
-  return res.status(200).end(xml);
+  return res.end(req.method === "HEAD" ? undefined : xml);
 }

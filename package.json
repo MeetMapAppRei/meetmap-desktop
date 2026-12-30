@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "seo:serve": "node scripts/seo-local-server.mjs",
+    "test:seo": "node --test scripts/seo.test.mjs",
     "sync:pull": "npm --prefix ../../meetmap run sync:pull",
     "sync:push": "npm --prefix ../../meetmap run sync:push",
     "sync:status": "npm --prefix ../../meetmap run sync:status"
@@ -15,6 +17,7 @@
     "@aws-sdk/client-s3": "^3.750.0",
     "@aws-sdk/s3-request-presigner": "^3.750.0",
     "@supabase/supabase-js": "^2.39.0",
+    "@vercel/functions": "^4.0.9",
     "mapbox-gl": "^2.15.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

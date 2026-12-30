@@ -5,6 +5,7 @@ import {
 } from "./lib/upcomingEventsBootstrap";
 import { eventMatchesTypeFilter } from "./lib/eventDisplay.mjs";
 import { eventMatchesSearch } from "./lib/geoDirectory.mjs";
+import { syncEventHead } from "./lib/seoHead";
 import {
   supabase,
   fetchEvents,
@@ -436,10 +437,19 @@ function AppInner() {
     void openEventById(eventId);
     try {
       const next = new URL(window.location.href);
-      next.searchParams.delete("event");
-      window.history.replaceState({}, "", `${next.pathname}${next.search}`);
+      next.searchParams.set("event", eventId);
+      window.history.replaceState({}, "", `${next.pathname}${next.search}${next.hash}`);
     } catch {}
   }, [openEventById, queuedEventId]);
+
+  // Leave the server-rendered tags alone until the linked event has opened.
+  const eventHeadSyncedRef = useRef(false);
+  useEffect(() => {
+    const openEvent = detailOpen ? selectedEvent : null;
+    if (!openEvent && !eventHeadSyncedRef.current) return;
+    eventHeadSyncedRef.current = true;
+    syncEventHead(openEvent);
+  }, [detailOpen, selectedEvent]);
 
   useEffect(() => {
     let active = true;
@@ -539,7 +549,7 @@ function AppInner() {
   const handleEventDeleted = (id) => {
     setEvents((prev) => prev.filter((e) => e.id !== id));
     setSelectedEvent(null);
-    setDetailOpen(false);
+    handleCloseEventDetail();
   };
 
   const handleEventUpdated = (updatedEvent) => {
